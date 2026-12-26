@@ -34,6 +34,16 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Generate Android launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Set Android app name
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            sed -i 's/android:label="[^"]*"/android:label="MVT Music Station"/' "$MANIFEST"
+          fi
+
       - name: Skip buggy Android lint vital check
         run: |
           if [ -f "android/app/build.gradle.kts" ]; then
@@ -43,11 +53,14 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
+      - name: Rename release APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/MVT-Music-Station.apk
+
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: MVT-Music-Station-Android-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/MVT-Music-Station.apk
           retention-days: 30
 
   build-ios:
@@ -71,6 +84,15 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Generate iOS launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Set iOS app name
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName MVT Music Station" ios/Runner/Info.plist || \
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string MVT Music Station" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName MVT Music Station" ios/Runner/Info.plist || true
 
       - name: Build iOS app (no codesign)
         run: flutter build ios --release --no-codesign

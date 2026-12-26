@@ -233,6 +233,16 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     return Column(
       children: [
         Padding(
+          padding: const EdgeInsets.only(top: 14, left: 16, right: 16, bottom: 2),
+          child: Center(
+            child: Image.asset(
+              'assets/images/mvt_logo.png',
+              height: 62,
+              fit: BoxFit.contain,
+            ),
+          ),
+        ),
+        Padding(
           padding: const EdgeInsets.all(14),
           child: TextField(
             controller: _searchCtrl,
@@ -394,7 +404,24 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
             backgroundColor: Colors.transparent,
             appBar: AppBar(
               backgroundColor: p.bgBar,
-              title: const Text('MVT Music Station', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              title: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: Image.asset(
+                      'assets/images/mvt_icon.png',
+                      width: 26,
+                      height: 26,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'MVT Music Station',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ],
+              ),
             ),
             body: IndexedStack(
               index: _tab,
