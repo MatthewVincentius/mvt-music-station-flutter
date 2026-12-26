@@ -160,6 +160,10 @@ class MvtAudioController extends ChangeNotifier {
         streamUri = manifest.audioOnly.withHighestBitrate().url;
       }
 
+      if (streamUri == null) {
+        throw Exception('No playable audio stream found');
+      }
+
       final source = AudioSource.uri(
         streamUri,
         headers: streamHeaders.isEmpty ? null : streamHeaders,

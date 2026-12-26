@@ -44,7 +44,7 @@ class YtMusicApi {
     return map;
   }
 
-  static Future> _buildAuthHeaders() async {
+  static Future<Map<String, String>> _buildAuthHeaders() async {
     final raw = await CookieService.getYtCookies();
     final cookies = parseCookies(raw);
     final headers = <String, String>{
@@ -226,7 +226,7 @@ class YtMusicApi {
         ? cookies.entries.map((e) => '${e.key}=${e.value}').join('; ')
         : null;
 
-    final clients = >[
+    final clients = <Map<String, dynamic>>[
       {
         'url': 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
         'ua': 'com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12; eureka-user Build/SQ3A.220605.009.A1) gzip',
