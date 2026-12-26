@@ -25,7 +25,10 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   int _tab = 0;
 
   List<TrackItem> _searchResults = [];
+  List<TrackItem> _recommendations = [];
   bool _searching = false;
+  bool _loadingRecs = false;
+  String? _feedError;
   final TextEditingController _searchCtrl = TextEditingController();
 
   List<TrackItem> _likes = [];
@@ -60,6 +63,23 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       _history = history;
       _playlists = playlists;
     });
+    await _loadRecommendations();
+  }
+
+  Future<void> _loadRecommendations() async {
+    if (_loadingRecs) return;
+    setState(() {
+      _loadingRecs = true;
+      _feedError = null;
+    });
+    try {
+      final recs = await _audio.loadRecommendations(history: _history);
+      if (mounted) setState(() => _recommendations = recs);
+    } catch (e) {
+      if (mounted) setState(() => _feedError = e.toString());
+    } finally {
+      if (mounted) setState(() => _loadingRecs = false);
+    }
   }
 
   Future<void> _setTheme(String id) async {
@@ -86,11 +106,21 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   }
 
   Future<void> _doSearch(String q) async {
-    if (q.trim().isEmpty) return;
-    setState(() => _searching = true);
+    final trimmed = q.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _searchResults = []);
+      await _loadRecommendations();
+      return;
+    }
+    setState(() {
+      _searching = true;
+      _feedError = null;
+    });
     try {
-      final res = await _audio.searchYouTube(q.trim());
+      final res = await _audio.searchYouTube(trimmed);
       if (mounted) setState(() => _searchResults = res);
+    } catch (e) {
+      if (mounted) setState(() => _feedError = e.toString());
     } finally {
       if (mounted) setState(() => _searching = false);
     }
@@ -190,7 +220,18 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: t.thumbnail.isNotEmpty
-            ? Image.network(t.thumbnail, width: 46, height: 46, fit: BoxFit.cover)
+            ? Image.network(
+                t.thumbnail,
+                width: 46,
+                height: 46,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  width: 46,
+                  height: 46,
+                  color: Colors.white12,
+                  child: const Icon(Icons.music_note),
+                ),
+              )
             : Container(width: 46, height: 46, color: Colors.white12, child: const Icon(Icons.music_note)),
       ),
       title: Text(
@@ -230,91 +271,150 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   }
 
   Widget _buildSearch(BuildContext ctx) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 14, left: 16, right: 16, bottom: 2),
-          child: Center(
-            child: Image.asset(
-              'assets/images/mvt_logo.png',
-              height: 62,
-              fit: BoxFit.contain,
+    final showingSearch = _searchCtrl.text.trim().isNotEmpty;
+    final list = showingSearch ? _searchResults : _recommendations;
+    final busy = _searching || _loadingRecs;
+
+    return RefreshIndicator(
+      color: _palette.c1,
+      backgroundColor: _palette.bgSurface,
+      onRefresh: () async {
+        await _refreshLibrary();
+        if (_searchCtrl.text.trim().isNotEmpty) {
+          await _doSearch(_searchCtrl.text);
+        } else {
+          await _loadRecommendations();
+        }
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 16),
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 14, left: 16, right: 16, bottom: 2),
+            child: Center(
+              child: Image.asset(
+                'assets/images/mvt_logo.png',
+                height: 62,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(14),
-          child: TextField(
-            controller: _searchCtrl,
-            onSubmitted: _doSearch,
-            decoration: InputDecoration(
-              hintText: tr('Cari lagu atau artis YouTube...', 'Search YouTube songs or artists...'),
-              prefixIcon: const Icon(Icons.search),
-              filled: true,
-              fillColor: Colors.white.withOpacity(0.08),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: TextField(
+              controller: _searchCtrl,
+              onSubmitted: _doSearch,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: tr('Cari lagu atau artis YouTube...', 'Search YouTube songs or artists...'),
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _searchResults = []);
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: Colors.white.withOpacity(0.08),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
             ),
           ),
-        ),
-        if (_searching) const LinearProgressIndicator(),
-        Expanded(
-          child: ListView.builder(
-            itemCount: _searchResults.length,
-            itemBuilder: (_, i) => _trackTile(ctx, _searchResults[i], _searchResults),
+          if (busy) const LinearProgressIndicator(),
+          if (_feedError != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                '${tr('Gagal memuat', 'Failed to load')}: $_feedError',
+                style: TextStyle(color: _palette.c1, fontSize: 12),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Text(
+              showingSearch
+                  ? tr('HASIL PENCARIAN', 'SEARCH RESULTS')
+                  : tr('REKOMENDASI UNTUK ANDA', 'RECOMMENDED FOR YOU'),
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70),
+            ),
           ),
-        ),
-      ],
+          if (!busy && list.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  tr('Tarik ke bawah untuk memuat rekomendasi', 'Pull down to load recommendations'),
+                  style: const TextStyle(color: Colors.white54, fontSize: 13),
+                ),
+              ),
+            ),
+          ...list.map((t) => _trackTile(ctx, t, list)),
+        ],
+      ),
     );
   }
 
   Widget _buildLibrary(BuildContext ctx) {
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(tr('PLAYLIST ANDA', 'YOUR PLAYLISTS'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: () => _createPlaylistDialog(ctx)),
-          ],
-        ),
-        ..._playlists.map(
-          (pl) => ListTile(
-            leading: Icon(Icons.queue_music, color: _palette.c3),
-            title: Text(pl.name),
-            subtitle: Text('${pl.trackCount} ${tr('lagu', 'songs')}'),
-            trailing: IconButton(
-              icon: Icon(Icons.delete_outline, color: _palette.c1),
-              onPressed: () async {
-                await DbService.deletePlaylist(pl.id);
-                await _refreshLibrary();
-              },
-            ),
-            onTap: () async {
-              final tracks = await DbService.listPlaylistTracks(pl.id);
-              if (!ctx.mounted) return;
-              Navigator.of(ctx).push(
-                MaterialPageRoute(
-                  builder: (pageCtx) => Scaffold(
-                    backgroundColor: _palette.bgRoot,
-                    appBar: AppBar(title: Text(pl.name), backgroundColor: _palette.bgBar),
-                    body: ListView.builder(
-                      itemCount: tracks.length,
-                      itemBuilder: (_, i) => _trackTile(pageCtx, tracks[i], tracks, playlistId: pl.id),
+    return RefreshIndicator(
+      color: _palette.c1,
+      backgroundColor: _palette.bgSurface,
+      onRefresh: () async {
+        await _refreshLibrary();
+        await _loadRecommendations();
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(14),
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(tr('PLAYLIST ANDA', 'YOUR PLAYLISTS'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: () => _createPlaylistDialog(ctx)),
+            ],
+          ),
+          ..._playlists.map(
+            (pl) => ListTile(
+              leading: Icon(Icons.queue_music, color: _palette.c3),
+              title: Text(pl.name),
+              subtitle: Text('${pl.trackCount} ${tr('lagu', 'songs')}'),
+              trailing: IconButton(
+                icon: Icon(Icons.delete_outline, color: _palette.c1),
+                onPressed: () async {
+                  await DbService.deletePlaylist(pl.id);
+                  await _refreshLibrary();
+                },
+              ),
+              onTap: () async {
+                final tracks = await DbService.listPlaylistTracks(pl.id);
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).push(
+                  MaterialPageRoute(
+                    builder: (pageCtx) => Scaffold(
+                      backgroundColor: _palette.bgRoot,
+                      appBar: AppBar(title: Text(pl.name), backgroundColor: _palette.bgBar),
+                      body: ListView.builder(
+                        itemCount: tracks.length,
+                        itemBuilder: (_, i) => _trackTile(pageCtx, tracks[i], tracks, playlistId: pl.id),
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        Text(tr('Lagu Disukai', 'Liked Songs'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-        ..._likes.map((t) => _trackTile(ctx, t, _likes)),
-        const SizedBox(height: 16),
-        Text(tr('Riwayat', 'History'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-        ..._history.take(20).map((t) => _trackTile(ctx, t, _history)),
-      ],
+          const SizedBox(height: 16),
+          Text(tr('Lagu Disukai', 'Liked Songs'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          ..._likes.map((t) => _trackTile(ctx, t, _likes)),
+          const SizedBox(height: 16),
+          Text(tr('Riwayat', 'History'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          ..._history.take(20).map((t) => _trackTile(ctx, t, _history)),
+        ],
+      ),
     );
   }
 

@@ -11,6 +11,14 @@ class MvtAudioController extends ChangeNotifier {
   final AudioPlayer player = AudioPlayer();
   final YoutubeExplode _yt = YoutubeExplode();
 
+  static const List<String> _defaultSeeds = [
+    'top music hits indonesia 2026',
+    'trending songs global music',
+    'pop hits playlist music',
+    'j-pop anime hits music',
+    'lofi chill beats music',
+  ];
+
   List<TrackItem> queue = [];
   int currentIndex = -1;
   bool isLoading = false;
@@ -66,6 +74,18 @@ class MvtAudioController extends ChangeNotifier {
         thumbnail: v.thumbnails.highResUrl,
       );
     }).toList();
+  }
+
+  Future<List<TrackItem>> loadRecommendations({List<TrackItem>? history}) async {
+    String seed;
+    final rng = Random();
+    if (history != null && history.isNotEmpty) {
+      final sample = history[rng.nextInt(history.length.clamp(1, 10))];
+      seed = '${sample.artist} music'.trim();
+    } else {
+      seed = _defaultSeeds[rng.nextInt(_defaultSeeds.length)];
+    }
+    return searchYouTube(seed);
   }
 
   Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue}) async {

@@ -13,7 +13,7 @@ class CookieService {
 
   static Future<bool> hasYtCookies() async {
     final c = await getYtCookies();
-    return c.contains('SAPISID') || c.contains('SID=');
+    return c.contains('SAPISID') || c.contains('SID=') || c.contains('__Secure-1PSID');
   }
 
   static Future<bool> hasSpCookies() async {
@@ -60,12 +60,20 @@ class CookieLoginWebView extends StatefulWidget {
 class _CookieLoginWebViewState extends State<CookieLoginWebView> {
   late final WebViewController _controller;
   bool _saving = false;
+  int _progress = 0;
 
   @override
   void initState() {
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onProgress: (p) {
+            if (mounted) setState(() => _progress = p);
+          },
+        ),
+      )
       ..loadRequest(Uri.parse(widget.targetUrl));
   }
 
@@ -90,12 +98,23 @@ class _CookieLoginWebViewState extends State<CookieLoginWebView> {
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
+          IconButton(
+            tooltip: 'Reload',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => _controller.reload(),
+          ),
           TextButton.icon(
             onPressed: _saving ? null : _captureCookies,
             icon: const Icon(Icons.check_circle_outline),
             label: Text(_saving ? '...' : 'Simpan'),
           ),
         ],
+        bottom: _progress < 100
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(2),
+                child: LinearProgressIndicator(value: _progress / 100.0),
+              )
+            : null,
       ),
       body: WebViewWidget(controller: _controller),
     );
