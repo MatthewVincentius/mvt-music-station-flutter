@@ -7,9 +7,11 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/track.dart';
 import 'db_service.dart';
+import 'ytmusic_api.dart';
 
 class MvtAudioController extends ChangeNotifier {
   static bool bgInitialized = false;
+
   final AudioPlayer player = AudioPlayer();
   final YoutubeExplode _yt = YoutubeExplode();
 
@@ -18,7 +20,6 @@ class MvtAudioController extends ChangeNotifier {
     'trending songs global music',
     'pop hits playlist music',
     'j-pop anime hits music',
-    'lofi chill beats music',
   ];
 
   List<TrackItem> queue = [];
@@ -70,6 +71,12 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   Future<List<TrackItem>> searchYouTube(String query) async {
+    // Prefer InnerTube YTMusic API (no getT<String> crash!)
+    try {
+      final res = await YtMusicApi.searchMusic(query);
+      if (res.isNotEmpty) return res;
+    } catch (_) {}
+
     final results = await _yt.search.search(query);
     return results.take(24).map((v) {
       final id = v.id.value;
@@ -86,6 +93,13 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   Future<List<TrackItem>> loadRecommendations({List<TrackItem>? history}) async {
+    // 1. Try real personalized YouTube Music Home feed (uses saved cookies + SAPISIDHASH)
+    try {
+      final home = await YtMusicApi.fetchHomeFeed();
+      if (home.isNotEmpty) return home;
+    } catch (_) {}
+
+    // 2. Fallback to InnerTube search using listening history or default seeds
     final rng = Random();
     String seed;
     if (history != null && history.isNotEmpty) {
@@ -94,11 +108,7 @@ class MvtAudioController extends ChangeNotifier {
     } else {
       seed = _defaultSeeds[rng.nextInt(_defaultSeeds.length)];
     }
-    try {
-      return await searchYouTube(seed);
-    } catch (_) {
-      return await searchYouTube(_defaultSeeds[rng.nextInt(_defaultSeeds.length)]);
-    }
+    return await YtMusicApi.searchMusic(seed);
   }
 
   Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue}) async {
@@ -125,26 +135,34 @@ class MvtAudioController extends ChangeNotifier {
           ? track.youtubeId
           : track.trackKey.replaceFirst('yt:', '');
 
-      StreamManifest manifest;
-      try {
-        manifest = await _yt.videos.streamsClient.getManifest(
-          vid,
-          ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios],
-        );
-      } catch (_) {
-        manifest = await _yt.videos.streamsClient.getManifest(vid);
-      }
+      Uri? streamUri;
+      Map<String, String> streamHeaders = const {};
 
-      if (manifest.audioOnly.isEmpty) {
-        throw Exception('No playable audio stream found');
+      // 1. Multi-client InnerTube resolver with 200/206 Range probe (anti-403!)
+      final resolved = await YtMusicApi.resolveAudioStream(vid);
+      if (resolved != null) {
+        streamUri = resolved.url;
+        streamHeaders = resolved.headers;
+      } else {
+        // 2. Fallback to youtube_explode_dart without mismatched User-Agent
+        StreamManifest manifest;
+        try {
+          manifest = await _yt.videos.streamsClient.getManifest(
+            vid,
+            ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.safari, YoutubeApiClient.ios],
+          );
+        } catch (_) {
+          manifest = await _yt.videos.streamsClient.getManifest(vid);
+        }
+        if (manifest.audioOnly.isEmpty) {
+          throw Exception('No playable audio stream found');
+        }
+        streamUri = manifest.audioOnly.withHighestBitrate().url;
       }
-      final audioInfo = manifest.audioOnly.withHighestBitrate();
 
       final source = AudioSource.uri(
-        audioInfo.url,
-        headers: const {
-          'User-Agent': 'com.google.android.youtube/19.29.37 (Linux; U; Android 14)',
-        },
+        streamUri,
+        headers: streamHeaders.isEmpty ? null : streamHeaders,
         tag: bgInitialized
             ? MediaItem(
                 id: vid,

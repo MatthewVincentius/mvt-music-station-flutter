@@ -179,36 +179,62 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   }
 
   Future<void> _showVolumeDialog(BuildContext ctx) async {
-    await showDialog(
+    await showGeneralDialog(
       context: ctx,
-      builder: (_) => StatefulBuilder(
-        builder: (dCtx, setDlg) => AlertDialog(
-          backgroundColor: _palette.bgSurface,
-          title: Row(
-            children: [
-              Icon(Icons.volume_up_rounded, color: _palette.c3),
-              const SizedBox(width: 8),
-              Text(tr('Volume', 'Volume'), style: const TextStyle(fontSize: 16)),
-            ],
-          ),
-          content: Row(
-            children: [
-              Expanded(
-                child: Slider(
-                  value: _audio.volume,
-                  activeColor: _palette.c1,
-                  onChanged: (v) {
-                    _audio.setVolume(v);
-                    setDlg(() {});
-                  },
+      barrierDismissible: true,
+      barrierLabel: 'Close volume',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 140),
+      pageBuilder: (_, __, ___) => StatefulBuilder(
+        builder: (_, setDlg) => Stack(
+          children: [
+            Positioned(
+              right: 36,
+              bottom: 146,
+              child: Material(
+                color: Colors.transparent,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${(_audio.volume * 100).round()}%',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                        shadows: [Shadow(color: Colors.black87, blurRadius: 6)],
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    SizedBox(
+                      height: 130,
+                      width: 34,
+                      child: RotatedBox(
+                        quarterTurns: 3,
+                        child: SliderTheme(
+                          data: SliderTheme.of(ctx).copyWith(
+                            trackHeight: 4,
+                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                            activeTrackColor: _palette.c1,
+                            inactiveTrackColor: Colors.white24,
+                            thumbColor: _palette.c1,
+                          ),
+                          child: Slider(
+                            value: _audio.volume,
+                            onChanged: (v) {
+                              _audio.setVolume(v);
+                              setDlg(() {});
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              SizedBox(
-                width: 40,
-                child: Text('${(_audio.volume * 100).round()}%', style: const TextStyle(fontSize: 12)),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
