@@ -10,12 +10,34 @@ import 'widgets/visualizer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.mvt.musicstation.channel.audio',
-    androidNotificationChannelName: 'MVT Music Station Playback',
-    androidNotificationOngoing: true,
-    androidShowNotificationBadge: true,
-  );
+  ErrorWidget.builder = (FlutterErrorDetails details) => Material(
+        color: const Color(0xFF130C21),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SingleChildScrollView(
+              child: Text(
+                'Error:\n${details.exceptionAsString()}',
+                style: const TextStyle(color: Colors.pinkAccent, fontSize: 12),
+              ),
+            ),
+          ),
+        ),
+      );
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.mvt.musicstation.channel.audio',
+      androidNotificationChannelName: 'MVT Music Station Playback',
+      androidNotificationOngoing: true,
+      androidStopForegroundOnPause: true,
+      androidShowNotificationBadge: true,
+      androidNotificationIcon: 'mipmap/ic_launcher',
+    ).timeout(const Duration(seconds: 3));
+    MvtAudioController.bgInitialized = true;
+  } catch (e) {
+    debugPrint('JustAudioBackground init failed: $e');
+    MvtAudioController.bgInitialized = false;
+  }
   runApp(const MvtMobileApp());
 }
 

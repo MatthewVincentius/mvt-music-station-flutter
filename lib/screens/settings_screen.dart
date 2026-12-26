@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../services/cookie_service.dart';
 import '../theme/palettes.dart';
 
@@ -298,7 +298,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 20),
         Center(
           child: Text(
-            'MVT Music Station Mobile v1.1.0\nMade by Matthew Vincentius',
+            'MVT Music Station Mobile v1.1.1\nMade by Matthew Vincentius',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.white54),
           ),

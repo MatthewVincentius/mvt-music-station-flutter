@@ -9,6 +9,7 @@ import '../models/track.dart';
 import 'db_service.dart';
 
 class MvtAudioController extends ChangeNotifier {
+  static bool bgInitialized = false;
   final AudioPlayer player = AudioPlayer();
   final YoutubeExplode _yt = YoutubeExplode();
 
@@ -144,13 +145,15 @@ class MvtAudioController extends ChangeNotifier {
         headers: const {
           'User-Agent': 'com.google.android.youtube/19.29.37 (Linux; U; Android 14)',
         },
-        tag: MediaItem(
-          id: vid,
-          title: track.title,
-          artist: track.artist,
-          duration: track.durationSec > 0 ? Duration(seconds: track.durationSec) : null,
-          artUri: track.thumbnail.isNotEmpty ? Uri.tryParse(track.thumbnail) : null,
-        ),
+        tag: bgInitialized
+            ? MediaItem(
+                id: vid,
+                title: track.title,
+                artist: track.artist,
+                duration: track.durationSec > 0 ? Duration(seconds: track.durationSec) : null,
+                artUri: track.thumbnail.isNotEmpty ? Uri.tryParse(track.thumbnail) : null,
+              )
+            : null,
       );
 
       await player.setAudioSource(source);
