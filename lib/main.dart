@@ -4,6 +4,7 @@ import 'screens/settings_screen.dart';
 import 'services/audio_service.dart';
 import 'services/db_service.dart';
 import 'theme/palettes.dart';
+import 'widgets/splash_screen.dart';
 import 'widgets/visualizer.dart';
 
 void main() {
@@ -23,6 +24,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   String _themeId = 'grad_neon_mvt';
   String _lang = 'id';
   int _tab = 0;
+  bool _showSplash = true;
 
   List<TrackItem> _searchResults = [];
   List<TrackItem> _recommendations = [];
@@ -49,6 +51,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   }
 
   Future<void> _loadInitial() async {
+    final splashMin = Future.delayed(const Duration(milliseconds: 2500));
     final theme = await DbService.getSetting('THEME_ID', 'grad_neon_mvt');
     final lang = await DbService.getSetting('LANGUAGE', 'id');
     final likes = await DbService.listLikes();
@@ -63,7 +66,13 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       _history = history;
       _playlists = playlists;
     });
-    await _loadRecommendations();
+    await Future.wait([
+      splashMin,
+      _loadRecommendations(),
+    ]);
+    if (mounted) {
+      setState(() => _showSplash = false);
+    }
   }
 
   Future<void> _loadRecommendations() async {
@@ -490,66 +499,76 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         scaffoldBackgroundColor: p.bgRoot,
         colorScheme: ColorScheme.dark(primary: p.c1, secondary: p.c3, surface: p.bgSurface),
       ),
-      home: Builder(
-        builder: (ctx) => Container(
-          decoration: BoxDecoration(
-            color: p.bgRoot,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [p.c1.withOpacity(0.14), p.bgRoot, p.c3.withOpacity(0.12)],
-            ),
-          ),
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(
-              backgroundColor: p.bgBar,
-              title: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(7),
-                    child: Image.asset(
-                      'assets/images/mvt_icon.png',
-                      width: 26,
-                      height: 26,
-                      fit: BoxFit.cover,
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 450),
+        child: _showSplash
+            ? MvtSplashScreen(
+                key: const ValueKey('splash'),
+                palette: p,
+                statusText: tr('Memuat stasiun musik...', 'Loading music station...'),
+              )
+            : Builder(
+                key: const ValueKey('home'),
+                builder: (ctx) => Container(
+                  decoration: BoxDecoration(
+                    color: p.bgRoot,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [p.c1.withOpacity(0.14), p.bgRoot, p.c3.withOpacity(0.12)],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'MVT Music Station',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  child: Scaffold(
+                    backgroundColor: Colors.transparent,
+                    appBar: AppBar(
+                      backgroundColor: p.bgBar,
+                      title: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(7),
+                            child: Image.asset(
+                              'assets/images/mvt_icon.png',
+                              width: 26,
+                              height: 26,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          const Text(
+                            'MVT Music Station',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                    body: IndexedStack(
+                      index: _tab,
+                      children: [
+                        _buildSearch(ctx),
+                        _buildNowPlaying(ctx),
+                        _buildLibrary(ctx),
+                        SettingsScreen(
+                          palette: p,
+                          lang: _lang,
+                          onThemeChanged: _setTheme,
+                          onLanguageChanged: _setLang,
+                        ),
+                      ],
+                    ),
+                    bottomNavigationBar: NavigationBar(
+                      backgroundColor: p.bgBar,
+                      selectedIndex: _tab,
+                      onDestinationSelected: (i) => setState(() => _tab = i),
+                      destinations: [
+                        NavigationDestination(icon: const Icon(Icons.search), label: tr('Cari', 'Search')),
+                        NavigationDestination(icon: const Icon(Icons.graphic_eq), label: tr('Putar', 'Playing')),
+                        NavigationDestination(icon: const Icon(Icons.library_music), label: tr('Pustaka', 'Library')),
+                        NavigationDestination(icon: const Icon(Icons.settings), label: tr('Pengaturan', 'Settings')),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
-            body: IndexedStack(
-              index: _tab,
-              children: [
-                _buildSearch(ctx),
-                _buildNowPlaying(ctx),
-                _buildLibrary(ctx),
-                SettingsScreen(
-                  palette: p,
-                  lang: _lang,
-                  onThemeChanged: _setTheme,
-                  onLanguageChanged: _setLang,
                 ),
-              ],
-            ),
-            bottomNavigationBar: NavigationBar(
-              backgroundColor: p.bgBar,
-              selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
-              destinations: [
-                NavigationDestination(icon: const Icon(Icons.search), label: tr('Cari', 'Search')),
-                NavigationDestination(icon: const Icon(Icons.graphic_eq), label: tr('Putar', 'Playing')),
-                NavigationDestination(icon: const Icon(Icons.library_music), label: tr('Pustaka', 'Library')),
-                NavigationDestination(icon: const Icon(Icons.settings), label: tr('Pengaturan', 'Settings')),
-              ],
-            ),
-          ),
-        ),
+              ),
       ),
     );
   }
