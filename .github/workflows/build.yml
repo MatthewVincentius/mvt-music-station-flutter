@@ -34,27 +34,6 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Ensure all Android subprojects use compileSdk 36+
-        run: |
-          cat << 'EOF' >> android/build.gradle.kts
-
-          subprojects {
-              afterEvaluate {
-                  val ext = extensions.findByName("android")
-                  if (ext != null) {
-                      try {
-                          val getSdk = ext.javaClass.getMethod("getCompileSdk")
-                          val cur = getSdk.invoke(ext) as? Int
-                          if (cur != null && cur < 36) {
-                              val setSdk = ext.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
-                              setSdk.invoke(ext, 36)
-                          }
-                      } catch (_: Exception) {}
-                  }
-              }
-          }
-          EOF
-
       - name: Build release APK
         run: flutter build apk --release
 
