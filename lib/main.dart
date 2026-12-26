@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'models/track.dart';
 import 'screens/settings_screen.dart';
 import 'services/audio_service.dart';
@@ -7,8 +8,14 @@ import 'theme/palettes.dart';
 import 'widgets/splash_screen.dart';
 import 'widgets/visualizer.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.mvt.musicstation.channel.audio',
+    androidNotificationChannelName: 'MVT Music Station Playback',
+    androidNotificationOngoing: true,
+    androidShowNotificationBadge: true,
+  );
   runApp(const MvtMobileApp());
 }
 
@@ -51,7 +58,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   }
 
   Future<void> _loadInitial() async {
-    final splashMin = Future.delayed(const Duration(milliseconds: 2500));
+    final splashMin = Future.delayed(const Duration(milliseconds: 2400));
     final theme = await DbService.getSetting('THEME_ID', 'grad_neon_mvt');
     final lang = await DbService.getSetting('LANGUAGE', 'id');
     final likes = await DbService.listLikes();
@@ -66,13 +73,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       _history = history;
       _playlists = playlists;
     });
-    await Future.wait([
-      splashMin,
-      _loadRecommendations(),
-    ]);
-    if (mounted) {
-      setState(() => _showSplash = false);
-    }
+    await Future.wait([splashMin, _loadRecommendations()]);
+    if (mounted) setState(() => _showSplash = false);
   }
 
   Future<void> _loadRecommendations() async {
@@ -135,9 +137,59 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     }
   }
 
+  Future<void> _playFromCard(BuildContext ctx, TrackItem t) async {
+    // Only add the 1 selected track to the queue (desktop behavior)
+    await _audio.playTrack(t, contextQueue: null);
+    await _refreshLibrary();
+    if (_audio.errorMessage != null && ctx.mounted) {
+      ScaffoldMessenger.of(ctx).showSnackBar(
+        SnackBar(
+          content: Text('${tr('Gagal memutar', 'Playback failed')}: ${_audio.errorMessage}'),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    }
+  }
+
   Future<void> _toggleLike(TrackItem track) async {
     await DbService.toggleLike(track);
     await _refreshLibrary();
+  }
+
+  Future<void> _showVolumeDialog(BuildContext ctx) async {
+    await showDialog(
+      context: ctx,
+      builder: (_) => StatefulBuilder(
+        builder: (dCtx, setDlg) => AlertDialog(
+          backgroundColor: _palette.bgSurface,
+          title: Row(
+            children: [
+              Icon(Icons.volume_up_rounded, color: _palette.c3),
+              const SizedBox(width: 8),
+              Text(tr('Volume', 'Volume'), style: const TextStyle(fontSize: 16)),
+            ],
+          ),
+          content: Row(
+            children: [
+              Expanded(
+                child: Slider(
+                  value: _audio.volume,
+                  activeColor: _palette.c1,
+                  onChanged: (v) {
+                    _audio.setVolume(v);
+                    setDlg(() {});
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 40,
+                child: Text('${(_audio.volume * 100).round()}%', style: const TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _showAddToPlaylistDialog(BuildContext ctx, TrackItem track) async {
@@ -218,6 +270,100 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
+  Widget _trackCard(BuildContext ctx, TrackItem t) {
+    final active = _audio.currentTrack?.trackKey == t.trackKey;
+    final liked = _likedKeys.contains(t.trackKey);
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => _playFromCard(ctx, t),
+      child: Container(
+        decoration: BoxDecoration(
+          color: _palette.bgSurface.withOpacity(0.88),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: active ? _palette.c1 : _palette.borderStrong,
+            width: active ? 1.5 : 1.0,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 10,
+              child: t.thumbnail.isNotEmpty
+                  ? Image.network(
+                      t.thumbnail,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: Colors.white12,
+                        child: const Icon(Icons.music_note, size: 30),
+                      ),
+                    )
+                  : Container(
+                      color: Colors.white12,
+                      child: const Icon(Icons.music_note, size: 30),
+                    ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(9, 7, 9, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                        color: active ? _palette.c1 : Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      t.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10.5, color: Colors.white60),
+                    ),
+                    const Spacer(),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        InkWell(
+                          onTap: () => _showAddToPlaylistDialog(ctx, t),
+                          child: const Padding(
+                            padding: EdgeInsets.all(4),
+                            child: Icon(Icons.add, size: 18, color: Colors.white70),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          onTap: () => _toggleLike(t),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              liked ? Icons.favorite : Icons.favorite_border,
+                              size: 17,
+                              color: liked ? _palette.c1 : Colors.white70,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _trackTile(BuildContext ctx, TrackItem t, List<TrackItem> list, {bool inQueue = false, int? playlistId}) {
     final active = _audio.currentTrack?.trackKey == t.trackKey;
     final liked = _likedKeys.contains(t.trackKey);
@@ -225,6 +371,14 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       onTap: () async {
         await _audio.playTrack(t, contextQueue: inQueue ? null : list);
         await _refreshLibrary();
+        if (_audio.errorMessage != null && ctx.mounted) {
+          ScaffoldMessenger.of(ctx).showSnackBar(
+            SnackBar(
+              content: Text('${tr('Gagal memutar', 'Playback failed')}: ${_audio.errorMessage}'),
+              duration: const Duration(seconds: 6),
+            ),
+          );
+        }
       },
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
@@ -279,7 +433,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 
-  Widget _buildSearch(BuildContext ctx) {
+  Widget _buildHome(BuildContext ctx) {
     final showingSearch = _searchCtrl.text.trim().isNotEmpty;
     final list = showingSearch ? _searchResults : _recommendations;
     final busy = _searching || _loadingRecs;
@@ -297,20 +451,20 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.only(bottom: 20),
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 14, left: 16, right: 16, bottom: 2),
+            padding: const EdgeInsets.only(top: 12, left: 16, right: 16, bottom: 2),
             child: Center(
               child: Image.asset(
                 'assets/images/mvt_logo.png',
-                height: 62,
+                height: 60,
                 fit: BoxFit.contain,
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: TextField(
               controller: _searchCtrl,
               onSubmitted: _doSearch,
@@ -343,7 +497,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
             child: Text(
               showingSearch
                   ? tr('HASIL PENCARIAN', 'SEARCH RESULTS')
@@ -360,8 +514,23 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                   style: const TextStyle(color: Colors.white54, fontSize: 13),
                 ),
               ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: 0.84,
+                ),
+                itemCount: list.length,
+                itemBuilder: (_, i) => _trackCard(ctx, list[i]),
+              ),
             ),
-          ...list.map((t) => _trackTile(ctx, t, list)),
         ],
       ),
     );
@@ -437,7 +606,22 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       children: [
         Text(tr('SEDANG DIPUTAR', 'NOW PLAYING'), style: const TextStyle(fontSize: 12, color: Colors.white60)),
         const SizedBox(height: 10),
-        GradientVisualizer(palette: _palette, isPlaying: _audio.isPlaying),
+        GradientVisualizer(
+          palette: _palette,
+          isPlaying: _audio.isPlaying,
+          position: _audio.position,
+        ),
+        if (_audio.isLoading) ...[
+          const SizedBox(height: 10),
+          const LinearProgressIndicator(),
+        ],
+        if (_audio.errorMessage != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _audio.errorMessage!,
+            style: TextStyle(color: _palette.c1, fontSize: 11),
+          ),
+        ],
         const SizedBox(height: 16),
         Text(
           cur?.title ?? tr('Belum ada lagu diputar', 'No track playing'),
@@ -486,6 +670,90 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         const SizedBox(height: 8),
         ..._audio.queue.map((t) => _trackTile(ctx, t, _audio.queue, inQueue: true)),
       ],
+    );
+  }
+
+  Widget _buildMiniPlayer(BuildContext ctx) {
+    final cur = _audio.currentTrack;
+    if (cur == null) return const SizedBox.shrink();
+    final liked = _likedKeys.contains(cur.trackKey);
+    return Material(
+      color: _palette.bgBar,
+      child: InkWell(
+        onTap: () => setState(() => _tab = 1),
+        child: Container(
+          height: 60,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(color: _palette.c1.withOpacity(0.65), width: 1.4),
+            ),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: cur.thumbnail.isNotEmpty
+                    ? Image.network(
+                        cur.thumbnail,
+                        width: 40,
+                        height: 40,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          width: 40,
+                          height: 40,
+                          color: Colors.white12,
+                          child: const Icon(Icons.music_note, size: 20),
+                        ),
+                      )
+                    : Container(
+                        width: 40,
+                        height: 40,
+                        color: Colors.white12,
+                        child: const Icon(Icons.music_note, size: 20),
+                      ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  cur.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.add, size: 20),
+                onPressed: () => _showAddToPlaylistDialog(ctx, cur),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  liked ? Icons.favorite : Icons.favorite_border,
+                  size: 19,
+                  color: liked ? _palette.c1 : Colors.white70,
+                ),
+                onPressed: () => _toggleLike(cur),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.volume_up_rounded, size: 19),
+                onPressed: () => _showVolumeDialog(ctx),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  _audio.isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
+                  size: 28,
+                  color: _palette.c1,
+                ),
+                onPressed: _audio.togglePlay,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -544,7 +812,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                     body: IndexedStack(
                       index: _tab,
                       children: [
-                        _buildSearch(ctx),
+                        _buildHome(ctx),
                         _buildNowPlaying(ctx),
                         _buildLibrary(ctx),
                         SettingsScreen(
@@ -555,15 +823,21 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                         ),
                       ],
                     ),
-                    bottomNavigationBar: NavigationBar(
-                      backgroundColor: p.bgBar,
-                      selectedIndex: _tab,
-                      onDestinationSelected: (i) => setState(() => _tab = i),
-                      destinations: [
-                        NavigationDestination(icon: const Icon(Icons.search), label: tr('Cari', 'Search')),
-                        NavigationDestination(icon: const Icon(Icons.graphic_eq), label: tr('Putar', 'Playing')),
-                        NavigationDestination(icon: const Icon(Icons.library_music), label: tr('Pustaka', 'Library')),
-                        NavigationDestination(icon: const Icon(Icons.settings), label: tr('Pengaturan', 'Settings')),
+                    bottomNavigationBar: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_tab != 1) _buildMiniPlayer(ctx),
+                        NavigationBar(
+                          backgroundColor: p.bgBar,
+                          selectedIndex: _tab,
+                          onDestinationSelected: (i) => setState(() => _tab = i),
+                          destinations: [
+                            NavigationDestination(icon: const Icon(Icons.home_rounded), label: tr('Beranda', 'Home')),
+                            NavigationDestination(icon: const Icon(Icons.graphic_eq), label: tr('Putar', 'Playing')),
+                            NavigationDestination(icon: const Icon(Icons.library_music), label: tr('Pustaka', 'Library')),
+                            NavigationDestination(icon: const Icon(Icons.settings), label: tr('Pengaturan', 'Settings')),
+                          ],
+                        ),
                       ],
                     ),
                   ),

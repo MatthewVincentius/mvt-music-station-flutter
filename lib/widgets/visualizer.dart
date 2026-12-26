@@ -1,19 +1,18 @@
-import 'dart:math';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import '../theme/palettes.dart';
 
 class GradientVisualizer extends StatefulWidget {
   final ThemePalette palette;
   final bool isPlaying;
-  final int barCount;
-  final double height;
+  final Duration position;
 
   const GradientVisualizer({
     super.key,
     required this.palette,
     required this.isPlaying,
-    this.barCount = 28,
-    this.height = 180,
+    this.position = Duration.zero,
   });
 
   @override
@@ -22,137 +21,145 @@ class GradientVisualizer extends StatefulWidget {
 
 class _GradientVisualizerState extends State<GradientVisualizer>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+  static const int _barCount = 32;
+  late final Ticker _ticker;
+  final List<double> _levels = List<double>.filled(_barCount, 0.08);
+  final List<double> _peaks = List<double>.filled(_barCount, 0.08);
+  double _elapsed = 0.0;
+  Duration _lastTick = Duration.zero;
+  final math.Random _rng = math.Random();
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-    if (widget.isPlaying) {
-      _controller.repeat();
-    }
+    _ticker = createTicker((elapsed) {
+      final dt = ((elapsed - _lastTick).inMicroseconds / 1000000.0).clamp(0.0, 0.05);
+      _lastTick = elapsed;
+      _elapsed += dt;
+      _stepPhysics(dt);
+      if (mounted) setState(() {});
+    })..start();
   }
 
-  @override
-  void didUpdateWidget(covariant GradientVisualizer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isPlaying && !_controller.isAnimating) {
-      _controller.repeat();
-    } else if (!widget.isPlaying && _controller.isAnimating) {
-      _controller.stop();
+  void _stepPhysics(double dt) {
+    final posSec = widget.position.inMilliseconds / 1000.0;
+    final beatPhase = (posSec * 2.1) % 1.0;
+    final kick = math.pow((1.0 - beatPhase).clamp(0.0, 1.0), 3.2).toDouble();
+    final snarePhase = ((posSec + 0.24) * 1.05) % 1.0;
+    final snare = math.pow((1.0 - snarePhase).clamp(0.0, 1.0), 4.0).toDouble();
+
+    for (var i = 0; i < _barCount; i++) {
+      final norm = i / (_barCount - 1);
+      final centerBias = 1.0 - (norm - 0.5).abs() * 1.25;
+      double target;
+      if (widget.isPlaying) {
+        final wave1 = 0.5 + 0.5 * math.sin(_elapsed * 7.2 + i * 0.45 + posSec * 1.6);
+        final wave2 = 0.5 + 0.5 * math.cos(_elapsed * 11.5 - i * 0.72);
+        final isBass = norm < 0.30 || norm > 0.70;
+        final pulse = isBass ? kick * 0.58 : snare * 0.48;
+        final sparkle = (_rng.nextDouble() - 0.42) * 0.14;
+        target = (0.14 + (wave1 * 0.32 + wave2 * 0.20 + pulse) * (0.45 + centerBias * 0.75) + sparkle)
+            .clamp(0.08, 1.0);
+      } else {
+        target = 0.07 + 0.025 * (0.5 + 0.5 * math.sin(_elapsed * 2.0 + i * 0.35));
+      }
+
+      final rate = target > _levels[i] ? 18.0 : 6.5;
+      _levels[i] += (target - _levels[i]) * (dt * rate).clamp(0.0, 1.0);
+
+      if (_levels[i] >= _peaks[i]) {
+        _peaks[i] = _levels[i];
+      } else {
+        _peaks[i] = (_peaks[i] - dt * 0.55).clamp(_levels[i], 1.0);
+      }
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ticker.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = widget.palette;
     return Container(
-      height: widget.height,
+      height: 168,
       width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: widget.palette.c2.withOpacity(0.24)),
-        color: widget.palette.tintDark(widget.palette.c2, const Color(0xFF090814), 0.16),
+        borderRadius: BorderRadius.circular(20),
+        color: p.bgSurface,
+        border: Border.all(color: p.borderStrong),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            widget.palette.c1.withOpacity(0.20),
-            const Color(0xFF090814).withOpacity(0.0),
-            widget.palette.c3.withOpacity(0.18),
-          ],
+          colors: [p.c1.withOpacity(0.18), p.bgRoot, p.c3.withOpacity(0.14)],
         ),
       ),
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          return CustomPaint(
-            painter: _LedBarPainter(
-              palette: widget.palette,
-              phase: _controller.value * 2 * pi,
-              barCount: widget.barCount,
-              active: widget.isPlaying,
-            ),
-          );
-        },
+      child: CustomPaint(
+        painter: _VizPainter(levels: _levels, peaks: _peaks, palette: p),
+        child: const SizedBox.expand(),
       ),
     );
   }
 }
 
-class _LedBarPainter extends CustomPainter {
+class _VizPainter extends CustomPainter {
+  final List<double> levels;
+  final List<double> peaks;
   final ThemePalette palette;
-  final double phase;
-  final int barCount;
-  final bool active;
 
-  _LedBarPainter({
-    required this.palette,
-    required this.phase,
-    required this.barCount,
-    required this.active,
-  });
+  _VizPainter({required this.levels, required this.peaks, required this.palette});
 
   @override
   void paint(Canvas canvas, Size size) {
-    const padX = 16.0;
-    final innerW = (size.width - padX * 2).clamp(20.0, double.infinity);
-    final slot = innerW / barCount;
-    final gap = (slot * 0.30).clamp(2.0, 4.5);
-    final barW = (slot - gap).clamp(3.0, 12.0);
-    final cy = size.height * 0.56;
+    final n = levels.length;
+    final slotW = size.width / n;
+    final barW = (slotW * 0.62).clamp(2.5, 8.0);
+    final midY = size.height * 0.64;
+    final maxUp = midY - 6;
+    final maxDown = size.height - midY - 4;
 
-    final horizonPaint = Paint()..color = Colors.white.withOpacity(0.08);
-    canvas.drawRect(Rect.fromLTWH(0, cy, size.width, 1), horizonPaint);
+    for (var i = 0; i < n; i++) {
+      final t = i / (n - 1);
+      final color = t < 0.5
+          ? Color.lerp(palette.c1, palette.c2, t * 2)!
+          : Color.lerp(palette.c2, palette.c3, (t - 0.5) * 2)!;
+      final x = i * slotW + (slotW - barW) / 2;
+      final hUp = levels[i] * maxUp;
+      final hDown = levels[i] * maxDown * 0.48;
 
-    const segH = 4.0;
-    const segGap = 2.0;
-    const pitch = segH + segGap;
-    final maxUp = ((cy - 14.0) / pitch).floor().clamp(4, 24);
-    final maxDn = ((size.height - cy - 10.0) / pitch).floor().clamp(3, 12);
+      final paint = Paint()..color = color;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, midY - hUp, barW, hUp),
+          const Radius.circular(3),
+        ),
+        paint,
+      );
 
-    for (int i = 0; i < barCount; i++) {
-      final tNorm = i / max(1, barCount - 1);
-      final x = padX + i * slot + gap * 0.5;
+      final reflPaint = Paint()..color = color.withOpacity(0.28);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, midY + 2, barW, hDown),
+          const Radius.circular(3),
+        ),
+        reflPaint,
+      );
 
-      final wave = active
-          ? (0.28 +
-                  0.38 * sin(phase + i * 0.45) +
-                  0.22 * sin(phase * 1.7 - i * 0.27) +
-                  0.18 * sin(phase * 0.8 + i * 0.82))
-              .clamp(0.10, 1.0)
-          : 0.14;
-      final centerBias = 1.0 - (tNorm - 0.5).abs() * 0.65;
-      final upSegs = (wave * centerBias * maxUp).round().clamp(1, maxUp);
-
-      for (int s = 0; s < upSegs; s++) {
-        final vFrac = maxUp > 1 ? s / (maxUp - 1) : 0.0;
-        final color = palette.sample((tNorm * 0.60 + vFrac * 0.40).clamp(0.0, 1.0));
-        final sy = cy - 2.0 - (s + 1) * pitch + segGap;
-        final paint = Paint()..color = color.withOpacity(0.86 + vFrac * 0.14);
-        canvas.drawRect(Rect.fromLTWH(x, sy, barW, segH), paint);
-      }
-
-      final reflSegs = (upSegs * 0.72).round().clamp(1, maxDn);
-      for (int s = 0; s < reflSegs; s++) {
-        final fade = 1.0 - (s / max(1, reflSegs));
-        final color = palette.sample((tNorm * 0.60 + (s / max(1, maxDn)) * 0.25).clamp(0.0, 1.0));
-        final ry = cy + 3.0 + s * pitch;
-        final paint = Paint()..color = color.withOpacity(fade * fade * 0.42);
-        canvas.drawRect(Rect.fromLTWH(x, ry, barW, segH), paint);
-      }
+      final peakY = (midY - peaks[i] * maxUp - 3).clamp(0.0, midY - 2);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, peakY, barW, 2.2),
+          const Radius.circular(2),
+        ),
+        Paint()..color = Colors.white.withOpacity(0.85),
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _LedBarPainter old) =>
-      old.phase != phase || old.palette.id != palette.id || old.active != active;
+  bool shouldRepaint(covariant _VizPainter oldDelegate) => true;
 }

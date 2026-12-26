@@ -63,34 +63,27 @@ class _MvtSplashScreenState extends State<MvtSplashScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      AnimatedBuilder(
-                        animation: _ctrl,
-                        builder: (_, child) {
-                          final scale = 0.98 + 0.03 * math.sin(_ctrl.value * 2 * math.pi);
-                          return Transform.scale(scale: scale, child: child);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(24),
-                            boxShadow: [
-                              BoxShadow(
-                                color: p.c1.withOpacity(0.28),
-                                blurRadius: 36,
-                                spreadRadius: 2,
-                              ),
-                              BoxShadow(
-                                color: p.c3.withOpacity(0.18),
-                                blurRadius: 48,
-                                spreadRadius: 4,
-                              ),
-                            ],
-                          ),
-                          child: Image.asset(
-                            'assets/images/mvt_logo.png',
-                            height: 86,
-                            fit: BoxFit.contain,
-                          ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [
+                            BoxShadow(
+                              color: p.c1.withOpacity(0.26),
+                              blurRadius: 34,
+                              spreadRadius: 2,
+                            ),
+                            BoxShadow(
+                              color: p.c3.withOpacity(0.18),
+                              blurRadius: 46,
+                              spreadRadius: 4,
+                            ),
+                          ],
+                        ),
+                        child: Image.asset(
+                          'assets/images/mvt_logo.png',
+                          height: 86,
+                          fit: BoxFit.contain,
                         ),
                       ),
                       const SizedBox(height: 28),
@@ -155,7 +148,7 @@ class _MvtSplashScreenState extends State<MvtSplashScreen>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'v1.0.0 Mobile',
+                        'v1.1.0 Mobile',
                         style: TextStyle(
                           fontSize: 10,
                           color: p.c3.withOpacity(0.75),
