@@ -57,7 +57,7 @@ class YtMusicApi {
     return map;
   }
 
-  static Future> _buildAuthHeaders() async {
+  static Future<Map<String, String>> _buildAuthHeaders() async {
     final raw = await CookieService.getYtCookies();
     final cookies = parseCookies(raw);
     final headers = <String, String>{
@@ -232,7 +232,7 @@ class YtMusicApi {
         title = _extractRunsText(cols[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']);
         if (cols.length > 1) {
           final sub = _extractRunsText(cols[1]?['musicResponsiveListItemFlexColumnRenderer']?['text']);
-          if (sub.isNotEmpty) artist = sub.split('•').first.trim();
+          if (sub.isNotEmpty) artist = sub.split('â€¢').first.trim();
         }
       }
       if (title.isEmpty) return null;
@@ -259,7 +259,7 @@ class YtMusicApi {
       final title = _extractRunsText(item['title']);
       if (title.isEmpty) return null;
       final sub = _extractRunsText(item['subtitle']);
-      final artist = sub.isNotEmpty ? sub.split('•').first.trim() : 'YouTube Music';
+      final artist = sub.isNotEmpty ? sub.split('â€¢').first.trim() : 'YouTube Music';
       final thumb = _extractThumb(item);
       return TrackItem(
         trackKey: 'yt:$vid',
@@ -289,7 +289,7 @@ class YtMusicApi {
         : null;
     final diag = <String>[];
 
-    final clients = >[
+    final clients = <Map<String, dynamic>>[
       {
         'label': 'IOS21',
         'url': 'https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false',
