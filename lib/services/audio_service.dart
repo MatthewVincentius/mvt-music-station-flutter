@@ -110,6 +110,12 @@ try{
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 var player=null,timer=null;
+window.mvtWantPlay=true;
+try{
+  document.addEventListener('webkitvisibilitychange',function(e){e.stopImmediatePropagation();},true);
+  window.addEventListener('freeze',function(e){e.stopImmediatePropagation();},true);
+  window.addEventListener('blur',function(e){e.stopImmediatePropagation();},true);
+}catch(e){}
 function send(o){try{MvtBridge.postMessage(JSON.stringify(o));}catch(e){}}
 function stopTimer(){if(timer){clearInterval(timer);timer=null;}}
 function startTimer(){
@@ -124,22 +130,35 @@ function startTimer(){
 function onYouTubeIframeAPIReady(){
   player=new YT.Player('p',{
     events:{
-      onReady:function(){send({t:'ready'});},
+      onReady:function(){
+        send({t:'ready'});
+        if(window.mvtWantPlay&&player.playVideo){try{player.playVideo();}catch(e){}}
+      },
       onStateChange:function(e){
+        if(e.data===2&&window.mvtWantPlay){
+          setTimeout(function(){
+            if(window.mvtWantPlay&&player&&player.playVideo){
+              try{player.playVideo();}catch(err){}
+            }
+          },150);
+          return;
+        }
+        if(e.data===0){window.mvtWantPlay=false;}
         send({t:'state',s:e.data});
         if(e.data===1){startTimer();}else{stopTimer();}
       },
-      onError:function(e){stopTimer();send({t:'error',code:e.data});}
+      onError:function(e){window.mvtWantPlay=false;stopTimer();send({t:'error',code:e.data});}
     }
   });
 }
 window.mvtLoad=function(id,vol){
+  window.mvtWantPlay=true;
   if(!player||!player.loadVideoById)return;
   try{player.setVolume(Math.round((vol||1)*100));}catch(e){}
   player.loadVideoById(id);
 };
-window.mvtPlay=function(){if(player&&player.playVideo)player.playVideo();};
-window.mvtPause=function(){if(player&&player.pauseVideo)player.pauseVideo();};
+window.mvtPlay=function(){window.mvtWantPlay=true;if(player&&player.playVideo)player.playVideo();};
+window.mvtPause=function(){window.mvtWantPlay=false;if(player&&player.pauseVideo)player.pauseVideo();};
 window.mvtSeek=function(sec){if(player&&player.seekTo)player.seekTo(sec,true);};
 window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.round(vol*100));};
 </script>
