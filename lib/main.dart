@@ -179,7 +179,16 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     await _refreshLibrary();
   }
 
-  Future<void> _showVolumeDialog(BuildContext ctx) async {
+  Future<void> _showVolumeDialog(BuildContext ctx, BuildContext anchorCtx) async {
+    double leftPos = MediaQuery.of(ctx).size.width - 96;
+    double topPos = MediaQuery.of(ctx).size.height - 300;
+    final box = anchorCtx.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      final pos = box.localToGlobal(Offset.zero);
+      final centerX = pos.dx + box.size.width / 2;
+      leftPos = centerX - 19;
+      topPos = pos.dy - 154;
+    }
     await showGeneralDialog(
       context: ctx,
       barrierDismissible: true,
@@ -189,9 +198,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       pageBuilder: (_, __, ___) => StatefulBuilder(
         builder: (_, setDlg) => Stack(
           children: [
-            Positioned(
-              right: 68,
-              bottom: 146,
+            Positioned(left: leftPos, top: topPos, width: 38,
               child: Material(
                 color: Colors.transparent,
                 child: Column(
@@ -994,11 +1001,13 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                 ),
                 onPressed: () => _toggleLike(cur),
               ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.volume_up_rounded, size: 19),
-                onPressed: () => _showVolumeDialog(ctx),
-              ),
+              Builder(
+                  builder: (btnCtx) => IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.volume_up_rounded, size: 19),
+                    onPressed: () => _showVolumeDialog(ctx, btnCtx),
+                  ),
+                ),
               IconButton(
                 visualDensity: VisualDensity.compact,
                 icon: Icon(
@@ -1106,4 +1115,5 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 }
+
 
