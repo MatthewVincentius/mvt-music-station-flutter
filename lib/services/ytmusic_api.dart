@@ -232,7 +232,7 @@ class YtMusicApi {
         title = _extractRunsText(cols[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']);
         if (cols.length > 1) {
           final sub = _extractRunsText(cols[1]?['musicResponsiveListItemFlexColumnRenderer']?['text']);
-          if (sub.isNotEmpty) artist = sub.split('Ã¢â‚¬Â¢').first.trim();
+          if (sub.isNotEmpty) artist = sub.split('ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢').first.trim();
         }
       }
       if (title.isEmpty) return null;
@@ -259,7 +259,7 @@ class YtMusicApi {
       final title = _extractRunsText(item['title']);
       if (title.isEmpty) return null;
       final sub = _extractRunsText(item['subtitle']);
-      final artist = sub.isNotEmpty ? sub.split('Ã¢â‚¬Â¢').first.trim() : 'YouTube Music';
+      final artist = sub.isNotEmpty ? sub.split('ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢').first.trim() : 'YouTube Music';
       final thumb = _extractThumb(item);
       return TrackItem(
         trackKey: 'yt:$vid',
@@ -290,6 +290,23 @@ class YtMusicApi {
     final diag = <String>[];
 
     final clients = <Map<String, dynamic>>[
+      {
+        'label': 'VISIONOS',
+        'url': 'https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false',
+        'clientNameId': '101',
+        'ua': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+        'client': {
+          'clientName': 'VISIONOS',
+          'clientVersion': '1.02',
+          'deviceMake': 'Apple',
+          'deviceModel': 'RealityDevice14,1',
+          'osName': 'visionOS',
+          'osVersion': '2.0',
+          'hl': 'en',
+          'gl': 'US',
+        },
+        'useCookie': false,
+      },
       {
         'label': 'IOS21',
         'url': 'https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false',
@@ -431,7 +448,7 @@ class YtMusicApi {
           }
           try {
             final probe = await http
-                .get(uri, headers: {...playHeaders, 'Range': 'bytes=0-65535'})
+                .get(uri, headers: {...playHeaders, 'Range': 'bytes=1048576-1114111'})
                 .timeout(const Duration(seconds: 5));
             lastProbe = probe.statusCode;
             if (probe.statusCode == 200 || probe.statusCode == 206) {
