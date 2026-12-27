@@ -179,11 +179,70 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   String _cleanArtist(String raw) {
-    return raw
-        .split('•')
-        .first
-        .replaceAll(' - Topic', '')
-        .trim();
+    final skipWords = {'video', 'lagu', 'song', 'live', 'music', 'official', 'podcast', 'album', 'ep', 'single', 'playlist'};
+    final parts = raw.split('•').map((s) => s.replaceAll(' - Topic', '').trim()).where((s) => s.isNotEmpty);
+    for (final p in parts) {
+      final low = p.toLowerCase();
+      if (skipWords.contains(low)) continue;
+      if (low.contains('ditonton') || low.contains('view')) continue;
+      if (RegExp(r'^[\d.,\s]+(rb|jt|k|m|b|x)?$').hasMatch(low)) continue;
+      return p;
+    }
+    return '';
+  }
+
+  bool isInQueue(String trackKey) => queue.any((t) => t.trackKey == trackKey);
+
+  void addToQueue(TrackItem track) {
+    if (isInQueue(track.trackKey)) return;
+    queue.add(track);
+    if (currentIndex < 0) {
+      currentIndex = 0;
+    }
+    notifyListeners();
+  }
+
+  Future<void> removeFromQueue(String trackKey) async {
+    final idx = queue.indexWhere((t) => t.trackKey == trackKey);
+    if (idx < 0) return;
+    final removingCurrent = idx == currentIndex;
+    queue.removeAt(idx);
+    if (queue.isEmpty) {
+      currentIndex = -1;
+      isPlaying = false;
+      isLoading = false;
+      position = Duration.zero;
+      duration = Duration.zero;
+      if (_iframeReady) {
+        await webViewController?.runJavaScript('window.mvtPause();');
+      }
+      notifyListeners();
+      return;
+    }
+    if (removingCurrent) {
+      final nextIdx = idx < queue.length ? idx : queue.length - 1;
+      currentIndex = nextIdx;
+      await playTrack(queue[nextIdx]);
+    } else if (idx < currentIndex) {
+      currentIndex -= 1;
+      notifyListeners();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  Future<void> clearQueue() async {
+    queue.clear();
+    currentIndex = -1;
+    isPlaying = false;
+    isLoading = false;
+    position = Duration.zero;
+    duration = Duration.zero;
+    errorMessage = null;
+    if (_iframeReady) {
+      await webViewController?.runJavaScript('window.mvtPause();');
+    }
+    notifyListeners();
   }
 
   Future<bool> _refillQueueIfNeeded(TrackItem seed, {bool force = false}) async {
@@ -392,3 +451,4 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     super.dispose();
   }
 }
+

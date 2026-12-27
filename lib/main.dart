@@ -1,4 +1,5 @@
-﻿import 'widgets/hidden_yt_player.dart';
+﻿import 'screens/search_screen.dart';
+import 'widgets/hidden_yt_player.dart';
 import 'package:flutter/material.dart';
 import 'models/track.dart';
 import 'screens/settings_screen.dart';
@@ -635,7 +636,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     final active = _audio.currentTrack?.trackKey == t.trackKey;
     final liked = _likedKeys.contains(t.trackKey);
     return ListTile(
-      onTap: () => _playFromCard(ctx, t, contextQueue: inQueue ? null : list),
+      onTap: () => _playFromCard(ctx, t, contextQueue: (inQueue || playlistId == null) ? null : list),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: t.thumbnail.isNotEmpty
@@ -668,6 +669,21 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              _audio.isInQueue(t.trackKey) ? Icons.playlist_remove_rounded : Icons.playlist_add_rounded,
+              color: _audio.isInQueue(t.trackKey) ? _palette.c1 : Colors.white70,
+              size: 20,
+            ),
+            onPressed: () {
+              if (_audio.isInQueue(t.trackKey)) {
+                _audio.removeFromQueue(t.trackKey);
+              } else {
+                _audio.addToQueue(t);
+              }
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.add, size: 19),
             onPressed: () => _showAddToPlaylistDialog(ctx, t),
@@ -1069,6 +1085,30 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                               fit: BoxFit.cover,
                             ),
                           ),
+                      actions: [
+                        IconButton(
+                          tooltip: tr('Cari', 'Search'),
+                          icon: const Icon(Icons.search_rounded),
+                          onPressed: () {
+                            Navigator.of(ctx).push(
+                              MaterialPageRoute(
+                                builder: (_) => MvtSearchScreen(
+                                  audio: _audio,
+                                  palette: _palette,
+                                  likedKeys: _likedKeys,
+                                  onPlayTrack: (t) => _playFromCard(ctx, t, contextQueue: null),
+                                  onToggleLike: (t) async {
+                                    await DbService.toggleLike(t);
+                                    await _refreshLibrary();
+                                  },
+                                  onAddToPlaylist: (pCtx, t) => _showPlaylistPicker(pCtx, t),
+                                  tr: tr,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                           const SizedBox(width: 10),
                           const Text(
                             'MVT Music Station',
@@ -1115,5 +1155,6 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 }
+
 
 
