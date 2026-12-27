@@ -1,8 +1,15 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import '../models/track.dart';
 import 'cookie_service.dart';
+
+class HomeShelf {
+  final String title;
+  final List<TrackItem> tracks;
+  const HomeShelf(this.title, this.tracks);
+}
 
 class ResolvedStream {
   final Uri url;
@@ -10,10 +17,16 @@ class ResolvedStream {
   const ResolvedStream(this.url, this.headers);
 }
 
+class StreamResolveResult {
+  final ResolvedStream? stream;
+  final String diagnostic;
+  const StreamResolveResult(this.stream, this.diagnostic);
+}
+
 class YtMusicApi {
   static const String _origin = 'https://music.youtube.com';
   static const String _webUa =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
   static Map<String, String> parseCookies(String raw) {
     final map = <String, String>{};
@@ -44,7 +57,7 @@ class YtMusicApi {
     return map;
   }
 
-  static Future<Map<String, String>> _buildAuthHeaders() async {
+  static Future> _buildAuthHeaders() async {
     final raw = await CookieService.getYtCookies();
     final cookies = parseCookies(raw);
     final headers = <String, String>{
@@ -53,7 +66,7 @@ class YtMusicApi {
       'Origin': _origin,
       'Referer': '$_origin/',
       'X-YouTube-Client-Name': '67',
-      'X-YouTube-Client-Version': '1.20250115.01.00',
+      'X-YouTube-Client-Version': '1.20260115.01.00',
     };
     if (cookies.isNotEmpty) {
       headers['Cookie'] = cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
@@ -71,13 +84,13 @@ class YtMusicApi {
   static Map<String, dynamic> _webRemixContext() => {
         'client': {
           'clientName': 'WEB_REMIX',
-          'clientVersion': '1.20250115.01.00',
+          'clientVersion': '1.20260115.01.00',
           'hl': 'id',
           'gl': 'ID',
         },
       };
 
-  static Future<List<TrackItem>> fetchHomeFeed() async {
+  static Future<List<HomeShelf>> fetchHomeShelves() async {
     final headers = await _buildAuthHeaders();
     final res = await http.post(
       Uri.parse('$_origin/youtubei/v1/browse?prettyPrint=false'),
@@ -91,10 +104,53 @@ class YtMusicApi {
       throw Exception('YTMusic home HTTP ${res.statusCode}');
     }
     final data = jsonDecode(res.body);
+    final shelves = <HomeShelf>[];
+    _collectShelves(data, shelves);
+    if (shelves.isEmpty) {
+      final flat = <TrackItem>[];
+      _collectTracks(data, <String>{}, flat);
+      if (flat.isNotEmpty) {
+        shelves.add(HomeShelf('Rekomendasi untuk Anda', flat));
+      }
+    }
+    return shelves;
+  }
+
+  static void _collectShelves(dynamic node, List<HomeShelf> out) {
+    if (out.length >= 10 || node == null) return;
+    if (node is Map) {
+      final shelf = node['musicCarouselShelfRenderer'];
+      if (shelf is Map) {
+        final title = _extractRunsText(
+          shelf['header']?['musicCarouselShelfBasicHeaderRenderer']?['title'],
+        );
+        final tracks = <TrackItem>[];
+        _collectTracks(shelf['contents'], <String>{}, tracks);
+        if (tracks.isNotEmpty) {
+          out.add(HomeShelf(title.isNotEmpty ? title : 'Rekomendasi', tracks));
+        }
+        return;
+      }
+      for (final v in node.values) {
+        _collectShelves(v, out);
+      }
+    } else if (node is List) {
+      for (final item in node) {
+        _collectShelves(item, out);
+      }
+    }
+  }
+
+  static Future<List<TrackItem>> fetchHomeFeed() async {
+    final shelves = await fetchHomeShelves();
     final seen = <String>{};
     final out = <TrackItem>[];
-    _collectTracks(data, seen, out);
-    return out.take(30).toList();
+    for (final s in shelves) {
+      for (final t in s.tracks) {
+        if (seen.add(t.youtubeId)) out.add(t);
+      }
+    }
+    return out;
   }
 
   static Future<List<TrackItem>> searchMusic(String query) async {
@@ -153,7 +209,8 @@ class YtMusicApi {
 
   static String _extractThumb(dynamic renderer) {
     try {
-      final thumbs = renderer['thumbnail']?['musicThumbnailRenderer']?['thumbnail']?['thumbnails'];
+      final thumbs = renderer['thumbnail']?['musicThumbnailRenderer']?['thumbnail']?['thumbnails'] ??
+          renderer['thumbnailRenderer']?['musicThumbnailRenderer']?['thumbnail']?['thumbnails'];
       if (thumbs is List && thumbs.isNotEmpty) {
         final last = thumbs.last;
         if (last is Map && last['url'] != null) return last['url'].toString();
@@ -179,6 +236,7 @@ class YtMusicApi {
         }
       }
       if (title.isEmpty) return null;
+      final thumb = _extractThumb(resp);
       return TrackItem(
         trackKey: 'yt:$vid',
         source: 'youtube',
@@ -186,9 +244,7 @@ class YtMusicApi {
         title: title,
         artist: artist,
         durationSec: 0,
-        thumbnail: _extractThumb(resp).isNotEmpty
-            ? _extractThumb(resp)
-            : 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
+        thumbnail: thumb.isNotEmpty ? thumb : 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
       );
     } catch (_) {
       return null;
@@ -197,12 +253,14 @@ class YtMusicApi {
 
   static TrackItem? _parseTwoRowItem(Map item) {
     try {
-      final vid = item['navigationEndpoint']?['watchEndpoint']?['videoId']?.toString();
+      final vid = item['navigationEndpoint']?['watchEndpoint']?['videoId']?.toString() ??
+          item['thumbnailOverlay']?['musicItemThumbnailOverlayRenderer']?['content']?['musicPlayButtonRenderer']?['playNavigationEndpoint']?['watchEndpoint']?['videoId']?.toString();
       if (vid == null || vid.isEmpty) return null;
       final title = _extractRunsText(item['title']);
       if (title.isEmpty) return null;
       final sub = _extractRunsText(item['subtitle']);
       final artist = sub.isNotEmpty ? sub.split('•').first.trim() : 'YouTube Music';
+      final thumb = _extractThumb(item);
       return TrackItem(
         trackKey: 'yt:$vid',
         source: 'youtube',
@@ -210,29 +268,70 @@ class YtMusicApi {
         title: title,
         artist: artist,
         durationSec: 0,
-        thumbnail: _extractThumb(item).isNotEmpty
-            ? _extractThumb(item)
-            : 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
+        thumbnail: thumb.isNotEmpty ? thumb : 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
       );
     } catch (_) {
       return null;
     }
   }
 
-  static Future<ResolvedStream?> resolveAudioStream(String videoId) async {
+  static String _randomCpn() {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    final rng = Random();
+    return List.generate(16, (_) => chars[rng.nextInt(chars.length)]).join();
+  }
+
+  static Future<StreamResolveResult> resolveAudioStream(String videoId) async {
     final raw = await CookieService.getYtCookies();
     final cookies = parseCookies(raw);
     final cookieHeader = cookies.isNotEmpty
         ? cookies.entries.map((e) => '${e.key}=${e.value}').join('; ')
         : null;
+    final diag = <String>[];
 
-    final clients = <Map<String, dynamic>>[
+    final clients = >[
       {
+        'label': 'IOS21',
+        'url': 'https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false',
+        'clientNameId': '5',
+        'ua': 'com.google.ios.youtube/21.03.2 (iPhone16,2; U; CPU iOS 18_7_2 like Mac OS X;)',
+        'client': {
+          'clientName': 'IOS',
+          'clientVersion': '21.03.2',
+          'deviceMake': 'Apple',
+          'deviceModel': 'iPhone16,2',
+          'osName': 'iPhone',
+          'osVersion': '18.7.2.22H124',
+          'hl': 'en',
+          'gl': 'US',
+        },
+        'useCookie': false,
+      },
+      {
+        'label': 'IOS20',
+        'url': 'https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false',
+        'clientNameId': '5',
+        'ua': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+        'client': {
+          'clientName': 'IOS',
+          'clientVersion': '20.10.4',
+          'deviceMake': 'Apple',
+          'deviceModel': 'iPhone16,2',
+          'osName': 'iPhone',
+          'osVersion': '18.3.2.22D82',
+          'hl': 'en',
+          'gl': 'US',
+        },
+        'useCookie': false,
+      },
+      {
+        'label': 'VR165',
         'url': 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
-        'ua': 'com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12; eureka-user Build/SQ3A.220605.009.A1) gzip',
+        'clientNameId': '28',
+        'ua': 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
         'client': {
           'clientName': 'ANDROID_VR',
-          'clientVersion': '1.61.48',
+          'clientVersion': '1.65.10',
           'androidSdkVersion': 32,
           'hl': 'en',
           'gl': 'US',
@@ -240,26 +339,13 @@ class YtMusicApi {
         'useCookie': false,
       },
       {
-        'url': 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
-        'ua': 'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)',
-        'client': {
-          'clientName': 'IOS',
-          'clientVersion': '19.29.1',
-          'deviceMake': 'Apple',
-          'deviceModel': 'iPhone16,2',
-          'osName': 'iPhone',
-          'osVersion': '17.5.1.21F90',
-          'hl': 'en',
-          'gl': 'US',
-        },
-        'useCookie': false,
-      },
-      {
-        'url': 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
-        'ua': 'com.google.android.youtube/19.35.36 (Linux; U; Android 14; en_US) gzip',
+        'label': 'AND20',
+        'url': 'https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false',
+        'clientNameId': '3',
+        'ua': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US) gzip',
         'client': {
           'clientName': 'ANDROID',
-          'clientVersion': '19.35.36',
+          'clientVersion': '20.10.38',
           'androidSdkVersion': 34,
           'hl': 'en',
           'gl': 'US',
@@ -269,29 +355,43 @@ class YtMusicApi {
     ];
 
     for (final c in clients) {
+      final label = c['label'] as String;
       try {
         final ua = c['ua'] as String;
+        final cClient = c['client'] as Map<String, dynamic>;
         final headers = <String, String>{
           'Content-Type': 'application/json',
           'User-Agent': ua,
+          'X-YouTube-Client-Name': c['clientNameId'] as String,
+          'X-YouTube-Client-Version': cClient['clientVersion'] as String,
         };
         if (c['useCookie'] == true && cookieHeader != null) {
           headers['Cookie'] = cookieHeader;
         }
-        final res = await http.post(
-          Uri.parse(c['url'] as String),
-          headers: headers,
-          body: jsonEncode({
-            'videoId': videoId,
-            'context': {'client': c['client']},
-            'contentCheckOk': true,
-            'racyCheckOk': true,
-          }),
-        );
-        if (res.statusCode != 200) continue;
+        final res = await http
+            .post(
+              Uri.parse(c['url'] as String),
+              headers: headers,
+              body: jsonEncode({
+                'videoId': videoId,
+                'cpn': _randomCpn(),
+                'context': {'client': cClient},
+                'contentCheckOk': true,
+                'racyCheckOk': true,
+              }),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (res.statusCode != 200) {
+          diag.add('$label:HTTP${res.statusCode}');
+          continue;
+        }
         final data = jsonDecode(res.body);
+        final status = data['playabilityStatus']?['status']?.toString() ?? 'unknown';
         final sd = data['streamingData'];
-        if (sd is! Map) continue;
+        if (sd is! Map) {
+          diag.add('$label:no-sd($status)');
+          continue;
+        }
 
         final candidates = [];
         if (sd['adaptiveFormats'] is List) {
@@ -311,16 +411,20 @@ class YtMusicApi {
           return bb.compareTo(ab);
         });
 
-        // Also allow muxed mp4 fallback if no adaptive audio
         if (candidates.isEmpty && sd['formats'] is List) {
           for (final f in sd['formats'] as List) {
             if (f is Map && f['url'] != null) candidates.add(f);
           }
         }
+        if (candidates.isEmpty) {
+          diag.add('$label:cipher-only');
+          continue;
+        }
 
+        int lastProbe = 0;
         for (final f in candidates.take(4)) {
           final uri = Uri.tryParse(f['url'].toString());
-          if (uri == null) continue;
+          if (uri == null || !uri.hasScheme || uri.host.isEmpty) continue;
           final playHeaders = <String, String>{'User-Agent': ua};
           if (c['useCookie'] == true && cookieHeader != null) {
             playHeaders['Cookie'] = cookieHeader;
@@ -329,13 +433,19 @@ class YtMusicApi {
             final probe = await http
                 .get(uri, headers: {...playHeaders, 'Range': 'bytes=0-1'})
                 .timeout(const Duration(seconds: 5));
+            lastProbe = probe.statusCode;
             if (probe.statusCode == 200 || probe.statusCode == 206) {
-              return ResolvedStream(uri, playHeaders);
+              return StreamResolveResult(ResolvedStream(uri, playHeaders), '$label:OK');
             }
-          } catch (_) {}
+          } catch (e) {
+            diag.add('$label:probeErr');
+          }
         }
-      } catch (_) {}
+        diag.add('$label:probe$lastProbe');
+      } catch (e) {
+        diag.add('$label:err');
+      }
     }
-    return null;
+    return StreamResolveResult(null, diag.join(', '));
   }
 }

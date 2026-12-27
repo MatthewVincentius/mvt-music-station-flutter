@@ -15,13 +15,6 @@ class MvtAudioController extends ChangeNotifier {
   final AudioPlayer player = AudioPlayer();
   final YoutubeExplode _yt = YoutubeExplode();
 
-  static const List<String> _defaultSeeds = [
-    'top music hits indonesia 2026',
-    'trending songs global music',
-    'pop hits playlist music',
-    'j-pop anime hits music',
-  ];
-
   List<TrackItem> queue = [];
   int currentIndex = -1;
   bool isLoading = false;
@@ -71,41 +64,25 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   Future<List<TrackItem>> searchYouTube(String query) async {
-    try {
-      final res = await YtMusicApi.searchMusic(query);
-      if (res.isNotEmpty) return res;
-    } catch (_) {}
-
-    final results = await _yt.search.search(query);
-    return results.take(24).map((v) {
-      final id = v.id.value;
-      return TrackItem(
-        trackKey: 'yt:$id',
-        source: 'youtube',
-        youtubeId: id,
-        title: v.title,
-        artist: v.author,
-        durationSec: v.duration?.inSeconds ?? 0,
-        thumbnail: v.thumbnails.highResUrl,
-      );
-    }).toList();
+    return await YtMusicApi.searchMusic(query);
   }
 
-  Future<List<TrackItem>> loadRecommendations({List<TrackItem>? history}) async {
+  Future<List<HomeShelf>> loadHomeShelves({List<TrackItem>? history}) async {
     try {
-      final home = await YtMusicApi.fetchHomeFeed();
-      if (home.isNotEmpty) return home;
+      final shelves = await YtMusicApi.fetchHomeShelves();
+      if (shelves.isNotEmpty) return shelves;
     } catch (_) {}
 
-    final rng = Random();
-    String seed;
-    if (history != null && history.isNotEmpty) {
-      final sample = history[rng.nextInt(history.length.clamp(1, 10))];
-      seed = '${sample.artist} music'.trim();
-    } else {
-      seed = _defaultSeeds[rng.nextInt(_defaultSeeds.length)];
-    }
-    return await YtMusicApi.searchMusic(seed);
+    final out = <HomeShelf>[];
+    final mixes = await YtMusicApi.searchMusic(
+      (history != null && history.isNotEmpty)
+          ? '${history.first.artist} music'
+          : 'top music hits indonesia 2026',
+    );
+    if (mixes.isNotEmpty) out.add(HomeShelf('Song mixes', mixes));
+    final jpop = await YtMusicApi.searchMusic('j-pop anime hits music video');
+    if (jpop.isNotEmpty) out.add(HomeShelf('Music videos for you', jpop));
+    return out;
   }
 
   Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue}) async {
@@ -131,48 +108,11 @@ class MvtAudioController extends ChangeNotifier {
       final vid = track.youtubeId.isNotEmpty
           ? track.youtubeId
           : track.trackKey.replaceFirst('yt:', '');
-      if (vid.isEmpty) {
-        throw Exception('Video ID kosong');
-      }
+      if (vid.isEmpty) throw Exception('Video ID kosong');
 
-      Uri? streamUri;
-      Map<String, String> streamHeaders = const {};
-      final notes = <String>[];
-
-      // 1. Multi-client InnerTube resolver with 200/206 Range probe
-      final resolved = await YtMusicApi.resolveAudioStream(vid);
-      if (resolved != null && resolved.url.hasScheme && resolved.url.host.isNotEmpty) {
-        streamUri = resolved.url;
-        streamHeaders = resolved.headers;
-      } else {
-        notes.add('InnerTube:none');
-        // 2. Fallback to youtube_explode_dart (validate URI host!)
-        try {
-          StreamManifest manifest;
-          try {
-            manifest = await _yt.videos.streamsClient.getManifest(
-              vid,
-              ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios, YoutubeApiClient.safari],
-            );
-          } catch (e) {
-            notes.add('yt_exp_clients:$e');
-            manifest = await _yt.videos.streamsClient.getManifest(vid);
-          }
-          final candidates = manifest.audioOnly.toList()
-            ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
-          for (final s in candidates) {
-            if (s.url.hasScheme && s.url.host.isNotEmpty) {
-              streamUri = s.url;
-              break;
-            }
-          }
-        } catch (e) {
-          notes.add('yt_exp:$e');
-        }
-      }
-
-      if (streamUri == null || !streamUri.hasScheme || streamUri.host.isEmpty) {
-        throw Exception('Stream tidak ditemukan (${notes.join(" | ")})');
+      final res = await YtMusicApi.resolveAudioStream(vid);
+      if (res.stream == null) {
+        throw Exception('Stream gagal [${res.diagnostic}]');
       }
 
       final artUri = (track.thumbnail.isNotEmpty && track.thumbnail.startsWith('http'))
@@ -180,8 +120,8 @@ class MvtAudioController extends ChangeNotifier {
           : null;
 
       final source = AudioSource.uri(
-        streamUri,
-        headers: streamHeaders.isEmpty ? null : streamHeaders,
+        res.stream!.url,
+        headers: res.stream!.headers.isEmpty ? null : res.stream!.headers,
         tag: bgInitialized
             ? MediaItem(
                 id: vid,

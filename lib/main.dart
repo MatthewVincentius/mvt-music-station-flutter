@@ -4,6 +4,7 @@ import 'models/track.dart';
 import 'screens/settings_screen.dart';
 import 'services/audio_service.dart';
 import 'services/db_service.dart';
+import 'services/ytmusic_api.dart';
 import 'theme/palettes.dart';
 import 'widgets/splash_screen.dart';
 import 'widgets/visualizer.dart';
@@ -55,8 +56,11 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   int _tab = 0;
   bool _showSplash = true;
 
+  static const List<String> _moods = ['Semua', 'Relax', 'Feel good', 'Energize', 'Chill', 'J-Pop', 'Pop'];
+  String _selectedMood = 'Semua';
+
   List<TrackItem> _searchResults = [];
-  List<TrackItem> _recommendations = [];
+  List<HomeShelf> _shelves = [];
   bool _searching = false;
   bool _loadingRecs = false;
   String? _feedError;
@@ -95,19 +99,31 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       _history = history;
       _playlists = playlists;
     });
-    await Future.wait([splashMin, _loadRecommendations()]);
+    await Future.wait([splashMin, _loadHomeShelves()]);
     if (mounted) setState(() => _showSplash = false);
   }
 
-  Future<void> _loadRecommendations() async {
+  Future<void> _loadHomeShelves() async {
     if (_loadingRecs) return;
     setState(() {
       _loadingRecs = true;
       _feedError = null;
     });
     try {
-      final recs = await _audio.loadRecommendations(history: _history);
-      if (mounted) setState(() => _recommendations = recs);
+      if (_selectedMood != 'Semua') {
+        final moodTracks = await _audio.searchYouTube('$_selectedMood music');
+        if (mounted) {
+          setState(() {
+            _shelves = [
+              HomeShelf('$_selectedMood mixes', moodTracks),
+              HomeShelf('Music videos for you', moodTracks.reversed.toList()),
+            ];
+          });
+        }
+      } else {
+        final shelves = await _audio.loadHomeShelves(history: _history);
+        if (mounted) setState(() => _shelves = shelves);
+      }
     } catch (e) {
       if (mounted) setState(() => _feedError = e.toString());
     } finally {
@@ -142,7 +158,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     final trimmed = q.trim();
     if (trimmed.isEmpty) {
       setState(() => _searchResults = []);
-      await _loadRecommendations();
+      await _loadHomeShelves();
       return;
     }
     setState(() {
@@ -159,15 +175,14 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     }
   }
 
-  Future<void> _playFromCard(BuildContext ctx, TrackItem t) async {
-    // Only add the 1 selected track to the queue (desktop behavior)
-    await _audio.playTrack(t, contextQueue: null);
+  Future<void> _playFromCard(BuildContext ctx, TrackItem t, {List<TrackItem>? contextQueue}) async {
+    await _audio.playTrack(t, contextQueue: contextQueue);
     await _refreshLibrary();
     if (_audio.errorMessage != null && ctx.mounted) {
       ScaffoldMessenger.of(ctx).showSnackBar(
         SnackBar(
           content: Text('${tr('Gagal memutar', 'Playback failed')}: ${_audio.errorMessage}'),
-          duration: const Duration(seconds: 6),
+          duration: const Duration(seconds: 7),
         ),
       );
     }
@@ -318,97 +333,308 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
-  Widget _trackCard(BuildContext ctx, TrackItem t) {
-    final active = _audio.currentTrack?.trackKey == t.trackKey;
-    final liked = _likedKeys.contains(t.trackKey);
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () => _playFromCard(ctx, t),
-      child: Container(
-        decoration: BoxDecoration(
-          color: _palette.bgSurface.withOpacity(0.88),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: active ? _palette.c1 : _palette.borderStrong,
-            width: active ? 1.5 : 1.0,
+  Widget _shelfHeader(BuildContext ctx, String title, List<TrackItem> tracks) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+            ),
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(99),
+            onTap: tracks.isNotEmpty
+                ? () => _playFromCard(ctx, tracks.first, contextQueue: tracks)
+                : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: Colors.white24),
+              ),
+              child: Text(
+                tr('Putar semua', 'Play all'),
+                style: const TextStyle(fontSize: 11, color: Colors.white70),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildListShelf(BuildContext ctx, HomeShelf shelf) {
+    final items = shelf.tracks;
+    final colCount = (items.length / 4).ceil();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _shelfHeader(ctx, shelf.title, items),
+        SizedBox(
+          height: 256,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            itemCount: colCount,
+            itemBuilder: (_, col) {
+              final start = col * 4;
+              final chunk = items.skip(start).take(4).toList();
+              return SizedBox(
+                width: 300,
+                child: Column(
+                  children: chunk.map((t) {
+                    final active = _audio.currentTrack?.trackKey == t.trackKey;
+                    final liked = _likedKeys.contains(t.trackKey);
+                    return InkWell(
+                      onTap: () => _playFromCard(ctx, t, contextQueue: null),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                t.thumbnail,
+                                width: 52,
+                                height: 52,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(
+                                  width: 52,
+                                  height: 52,
+                                  color: Colors.white12,
+                                  child: const Icon(Icons.music_note),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    t.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: active ? _palette.c1 : Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    t.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11.5, color: Colors.white60),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.add, size: 18, color: Colors.white70),
+                              onPressed: () => _showAddToPlaylistDialog(ctx, t),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                liked ? Icons.favorite : Icons.favorite_border,
+                                size: 17,
+                                color: liked ? _palette.c1 : Colors.white70,
+                              ),
+                              onPressed: () => _toggleLike(t),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              );
+            },
           ),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 16 / 10,
-              child: t.thumbnail.isNotEmpty
-                  ? Image.network(
-                      t.thumbnail,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        color: Colors.white12,
-                        child: const Icon(Icons.music_note, size: 30),
-                      ),
-                    )
-                  : Container(
-                      color: Colors.white12,
-                      child: const Icon(Icons.music_note, size: 30),
-                    ),
+      ],
+    );
+  }
+
+  Widget _buildSpeedDialShelf(BuildContext ctx, HomeShelf shelf) {
+    final items = shelf.tracks.take(6).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _shelfHeader(ctx, shelf.title, shelf.tracks),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+              childAspectRatio: 1.0,
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(9, 7, 9, 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      t.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
-                        color: active ? _palette.c1 : Colors.white,
+            itemCount: items.length,
+            itemBuilder: (_, i) {
+              final t = items[i];
+              final active = _audio.currentTrack?.trackKey == t.trackKey;
+              return InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => _playFromCard(ctx, t, contextQueue: null),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(
+                        t.thumbnail,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: Colors.white12,
+                          child: const Icon(Icons.music_note),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      t.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 10.5, color: Colors.white60),
-                    ),
-                    const Spacer(),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        InkWell(
-                          onTap: () => _showAddToPlaylistDialog(ctx, t),
-                          child: const Padding(
-                            padding: EdgeInsets.all(4),
-                            child: Icon(Icons.add, size: 18, color: Colors.white70),
+                      Container(
+                        decoration: BoxDecoration(
+                          border: active ? Border.all(color: _palette.c1, width: 2) : null,
+                          borderRadius: BorderRadius.circular(10),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Colors.black87],
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        InkWell(
-                          onTap: () => _toggleLike(t),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              liked ? Icons.favorite : Icons.favorite_border,
-                              size: 17,
-                              color: liked ? _palette.c1 : Colors.white70,
+                      ),
+                      Positioned(
+                        left: 6,
+                        right: 6,
+                        bottom: 6,
+                        child: Text(
+                          t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBannerShelf(BuildContext ctx, HomeShelf shelf) {
+    final items = shelf.tracks;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _shelfHeader(ctx, shelf.title, items),
+        SizedBox(
+          height: 222,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            itemCount: items.length,
+            itemBuilder: (_, i) {
+              final t = items[i];
+              final active = _audio.currentTrack?.trackKey == t.trackKey;
+              final liked = _likedKeys.contains(t.trackKey);
+              return Container(
+                width: 276,
+                margin: const EdgeInsets.only(right: 12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _playFromCard(ctx, t, contextQueue: null),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          decoration: active
+                              ? BoxDecoration(
+                                  border: Border.all(color: _palette.c1, width: 2),
+                                  borderRadius: BorderRadius.circular(14),
+                                )
+                              : null,
+                          child: AspectRatio(
+                            aspectRatio: 16 / 9,
+                            child: Image.network(
+                              t.thumbnail,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                color: Colors.white12,
+                                child: const Icon(Icons.music_note, size: 36),
+                              ),
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                  ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  t.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: active ? _palette.c1 : Colors.white,
+                                  ),
+                                ),
+                                Text(
+                                  t.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11.5, color: Colors.white60),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.add, size: 19, color: Colors.white70),
+                            onPressed: () => _showAddToPlaylistDialog(ctx, t),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              liked ? Icons.favorite : Icons.favorite_border,
+                              size: 18,
+                              color: liked ? _palette.c1 : Colors.white70,
+                            ),
+                            onPressed: () => _toggleLike(t),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -416,18 +642,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     final active = _audio.currentTrack?.trackKey == t.trackKey;
     final liked = _likedKeys.contains(t.trackKey);
     return ListTile(
-      onTap: () async {
-        await _audio.playTrack(t, contextQueue: inQueue ? null : list);
-        await _refreshLibrary();
-        if (_audio.errorMessage != null && ctx.mounted) {
-          ScaffoldMessenger.of(ctx).showSnackBar(
-            SnackBar(
-              content: Text('${tr('Gagal memutar', 'Playback failed')}: ${_audio.errorMessage}'),
-              duration: const Duration(seconds: 6),
-            ),
-          );
-        }
-      },
+      onTap: () => _playFromCard(ctx, t, contextQueue: inQueue ? null : list),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: t.thumbnail.isNotEmpty
@@ -483,7 +698,6 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
 
   Widget _buildHome(BuildContext ctx) {
     final showingSearch = _searchCtrl.text.trim().isNotEmpty;
-    final list = showingSearch ? _searchResults : _recommendations;
     final busy = _searching || _loadingRecs;
 
     return RefreshIndicator(
@@ -494,31 +708,31 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         if (_searchCtrl.text.trim().isNotEmpty) {
           await _doSearch(_searchCtrl.text);
         } else {
-          await _loadRecommendations();
+          await _loadHomeShelves();
         }
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 20),
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 12, left: 16, right: 16, bottom: 2),
+            padding: const EdgeInsets.only(top: 10, left: 16, right: 16, bottom: 2),
             child: Center(
               child: Image.asset(
                 'assets/images/mvt_logo.png',
-                height: 60,
+                height: 54,
                 fit: BoxFit.contain,
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
             child: TextField(
               controller: _searchCtrl,
               onSubmitted: _doSearch,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                hintText: tr('Cari lagu atau artis YouTube...', 'Search YouTube songs or artists...'),
+                hintText: tr('Cari lagu atau artis YouTube Music...', 'Search YouTube Music songs or artists...'),
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchCtrl.text.isNotEmpty
                     ? IconButton(
@@ -535,7 +749,32 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
               ),
             ),
           ),
-          if (busy) const LinearProgressIndicator(),
+          if (!showingSearch)
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                itemCount: _moods.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  final m = _moods[i];
+                  final sel = m == _selectedMood;
+                  return ChoiceChip(
+                    label: Text(m, style: TextStyle(fontSize: 12, color: sel ? Colors.white : Colors.white70)),
+                    selected: sel,
+                    selectedColor: _palette.c1.withOpacity(0.55),
+                    backgroundColor: Colors.white.withOpacity(0.07),
+                    side: BorderSide(color: sel ? _palette.c1 : Colors.white12),
+                    onSelected: (_) {
+                      setState(() => _selectedMood = m);
+                      _loadHomeShelves();
+                    },
+                  );
+                },
+              ),
+            ),
+          if (busy) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator()),
           if (_feedError != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -544,16 +783,24 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                 style: TextStyle(color: _palette.c1, fontSize: 12),
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-            child: Text(
-              showingSearch
-                  ? tr('HASIL PENCARIAN', 'SEARCH RESULTS')
-                  : tr('REKOMENDASI UNTUK ANDA', 'RECOMMENDED FOR YOU'),
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70),
+          if (showingSearch) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: Text(
+                tr('HASIL PENCARIAN', 'SEARCH RESULTS'),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70),
+              ),
             ),
-          ),
-          if (!busy && list.isEmpty)
+            ..._searchResults.map((t) => _trackTile(ctx, t, [t], inQueue: true)),
+          ] else if (_shelves.isNotEmpty) ...[
+            for (var i = 0; i < _shelves.length; i++)
+              if (i % 3 == 0)
+                _buildListShelf(ctx, _shelves[i])
+              else if (i % 3 == 1)
+                _buildSpeedDialShelf(ctx, _shelves[i])
+              else
+                _buildBannerShelf(ctx, _shelves[i]),
+          ] else if (!busy)
             Padding(
               padding: const EdgeInsets.all(24),
               child: Center(
@@ -561,22 +808,6 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                   tr('Tarik ke bawah untuk memuat rekomendasi', 'Pull down to load recommendations'),
                   style: const TextStyle(color: Colors.white54, fontSize: 13),
                 ),
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
-                  childAspectRatio: 0.84,
-                ),
-                itemCount: list.length,
-                itemBuilder: (_, i) => _trackCard(ctx, list[i]),
               ),
             ),
         ],
@@ -590,7 +821,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       backgroundColor: _palette.bgSurface,
       onRefresh: () async {
         await _refreshLibrary();
-        await _loadRecommendations();
+        await _loadHomeShelves();
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -741,25 +972,18 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: cur.thumbnail.isNotEmpty
-                    ? Image.network(
-                        cur.thumbnail,
-                        width: 40,
-                        height: 40,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
-                          width: 40,
-                          height: 40,
-                          color: Colors.white12,
-                          child: const Icon(Icons.music_note, size: 20),
-                        ),
-                      )
-                    : Container(
-                        width: 40,
-                        height: 40,
-                        color: Colors.white12,
-                        child: const Icon(Icons.music_note, size: 20),
-                      ),
+                child: Image.network(
+                  cur.thumbnail,
+                  width: 40,
+                  height: 40,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 40,
+                    height: 40,
+                    color: Colors.white12,
+                    child: const Icon(Icons.music_note, size: 20),
+                  ),
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
