@@ -173,6 +173,91 @@ class YtMusicApi {
     return out.take(24).toList();
   }
 
+  static int _parseDurationText(String text) {
+    final parts = text.trim().split(':');
+    if (parts.isEmpty) return 0;
+    int total = 0;
+    for (final part in parts) {
+      final n = int.tryParse(part.trim());
+      if (n == null) return 0;
+      total = total * 60 + n;
+    }
+    return total;
+  }
+
+  static void _collectPanelVideos(dynamic node, List<TrackItem> out, Set<String> seen) {
+    if (out.length >= 25 || node == null) return;
+    if (node is Map) {
+      final r = node['playlistPanelVideoRenderer'];
+      if (r is Map) {
+        final vid = r['videoId']?.toString() ?? '';
+        if (vid.isNotEmpty && seen.add(vid)) {
+          final title = _extractRunsText(r['title']);
+          if (title.isNotEmpty) {
+            final rawArtist = _extractRunsText(r['longBylineText']).split('•').first.trim();
+            final durStr = _extractRunsText(r['lengthText']);
+            final durationSec = _parseDurationText(durStr);
+            String thumb = '';
+            final thumbs = r['thumbnail']?['thumbnails'];
+            if (thumbs is List && thumbs.isNotEmpty) {
+              final last = thumbs.last;
+              if (last is Map && last['url'] != null) {
+                thumb = last['url'].toString();
+              }
+            }
+            out.add(TrackItem(
+              trackKey: 'yt:$vid',
+              source: 'youtube',
+              youtubeId: vid,
+              title: title,
+              artist: rawArtist.isNotEmpty ? rawArtist : 'YouTube Music',
+              durationSec: durationSec,
+              thumbnail: thumb.isNotEmpty ? thumb : 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
+            ));
+          }
+        }
+        return;
+      }
+      for (final v in node.values) {
+        _collectPanelVideos(v, out, seen);
+      }
+    } else if (node is List) {
+      for (final item in node) {
+        _collectPanelVideos(item, out, seen);
+      }
+    }
+  }
+
+  static Future<List<TrackItem>> fetchRadioTracks(String videoId) async {
+    final vid = videoId.trim();
+    if (vid.isEmpty) return [];
+
+    final headers = await _buildAuthHeaders();
+    headers['X-Origin'] = _origin;
+    if (headers.containsKey('Authorization')) {
+      headers['X-Goog-AuthUser'] = '0';
+    }
+
+    final res = await http.post(
+      Uri.parse('$_origin/youtubei/v1/next?prettyPrint=false'),
+      headers: headers,
+      body: jsonEncode({
+        'videoId': vid,
+        'playlistId': 'RDAMVM$vid',
+        'isAudioOnly': true,
+        'context': _webRemixContext(),
+      }),
+    );
+    if (res.statusCode != 200) {
+      throw Exception('YT Music radio API error (${res.statusCode})');
+    }
+    final data = jsonDecode(res.body);
+    final tracks = <TrackItem>[];
+    final seen = <String>{vid};
+    _collectPanelVideos(data, tracks, seen);
+    return tracks;
+  }
+
   static void _collectTracks(dynamic node, Set<String> seen, List<TrackItem> out) {
     if (out.length >= 40 || node == null) return;
     if (node is Map) {
@@ -232,7 +317,7 @@ class YtMusicApi {
         title = _extractRunsText(cols[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']);
         if (cols.length > 1) {
           final sub = _extractRunsText(cols[1]?['musicResponsiveListItemFlexColumnRenderer']?['text']);
-          if (sub.isNotEmpty) artist = sub.split('ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢').first.trim();
+          if (sub.isNotEmpty) artist = sub.split('•').first.trim();
         }
       }
       if (title.isEmpty) return null;
@@ -259,7 +344,7 @@ class YtMusicApi {
       final title = _extractRunsText(item['title']);
       if (title.isEmpty) return null;
       final sub = _extractRunsText(item['subtitle']);
-      final artist = sub.isNotEmpty ? sub.split('ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢').first.trim() : 'YouTube Music';
+      final artist = sub.isNotEmpty ? sub.split('•').first.trim() : 'YouTube Music';
       final thumb = _extractThumb(item);
       return TrackItem(
         trackKey: 'yt:$vid',

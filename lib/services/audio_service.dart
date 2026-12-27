@@ -260,36 +260,60 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
     _isRefillingQueue = true;
     try {
-      final artist = _cleanArtist(seed.artist);
+      final vid = seed.youtubeId.isNotEmpty
+          ? seed.youtubeId
+          : seed.trackKey.replaceFirst('yt:', '');
       final existingKeys = queue.map((t) => t.trackKey).toSet();
       final existingIds = queue
           .map((t) => t.youtubeId)
           .where((id) => id.isNotEmpty)
           .toSet();
-
-      final queries = <String>[
-        if (artist.isNotEmpty) '$artist mix',
-        if (artist.isNotEmpty) '$artist songs',
-        if (seed.title.trim().isNotEmpty) '${seed.title.split('[').first.split('(').first.trim()} mix',
-      ];
+      final curTitleLow = seed.title.trim().toLowerCase();
 
       final added = <TrackItem>[];
-      for (final q in queries) {
-        if (added.length >= 10) break;
-        List<TrackItem> results = [];
-        try {
-          results = await YtMusicApi.searchMusic(q);
-        } catch (_) {}
 
-        for (final t in results) {
-          if (added.length >= 10) break;
-          if (existingKeys.contains(t.trackKey)) continue;
-          if (t.youtubeId.isNotEmpty && existingIds.contains(t.youtubeId)) continue;
-          existingKeys.add(t.trackKey);
-          if (t.youtubeId.isNotEmpty) existingIds.add(t.youtubeId);
-          added.add(t);
-        }
-        if (added.length >= 5) break;
+      // 1) Primary: YouTube Music Radio Mix (RDAMVM<vid>) — parity with Desktop src/app.rs
+      if (vid.isNotEmpty) {
+        try {
+          final radio = await YtMusicApi.fetchRadioTracks(vid);
+          for (final t in radio) {
+            if (existingKeys.contains(t.trackKey)) continue;
+            if (t.youtubeId.isNotEmpty && existingIds.contains(t.youtubeId)) continue;
+            existingKeys.add(t.trackKey);
+            if (t.youtubeId.isNotEmpty) existingIds.add(t.youtubeId);
+            added.add(t);
+          }
+        } catch (_) {}
+      }
+
+      // 2) Fallback: Search only if radio returned < 3 tracks (parity with Desktop)
+      if (added.length < 3) {
+        final rawClean = seed.artist
+            .replaceAll(' - Topic', '')
+            .replaceAll('VEVO', '')
+            .replaceAll('Official', '')
+            .trim();
+        final cleanedArtist = _cleanArtist(rawClean);
+        final artistLow = cleanedArtist.toLowerCase();
+        final fallbackQuery = (cleanedArtist.isNotEmpty &&
+                artistLow != 'youtube' &&
+                artistLow != 'youtube music' &&
+                artistLow != 'unknown')
+            ? '$cleanedArtist songs mix'
+            : '${seed.title} similar songs';
+
+        try {
+          final fallback = await YtMusicApi.searchMusic(fallbackQuery);
+          for (final t in fallback) {
+            if (added.length >= 15) break;
+            if (existingKeys.contains(t.trackKey)) continue;
+            if (t.youtubeId.isNotEmpty && existingIds.contains(t.youtubeId)) continue;
+            if (t.title.trim().toLowerCase() == curTitleLow) continue;
+            existingKeys.add(t.trackKey);
+            if (t.youtubeId.isNotEmpty) existingIds.add(t.youtubeId);
+            added.add(t);
+          }
+        } catch (_) {}
       }
 
       if (added.isNotEmpty) {

@@ -379,11 +379,12 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
               final start = col * 4;
               final chunk = items.skip(start).take(4).toList();
               return SizedBox(
-                width: 300,
+                width: 318,
                 child: Column(
                   children: chunk.map((t) {
                     final active = _audio.currentTrack?.trackKey == t.trackKey;
                     final liked = _likedKeys.contains(t.trackKey);
+                    final inQueue = _audio.isInQueue(t.trackKey);
                     return InkWell(
                       onTap: () => _playFromCard(ctx, t, contextQueue: null),
                       child: Padding(
@@ -431,11 +432,32 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                               ),
                             ),
                             IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                inQueue ? Icons.playlist_remove_rounded : Icons.playlist_add_rounded,
+                                size: 19,
+                                color: inQueue ? _palette.c1 : Colors.white70,
+                              ),
+                              onPressed: () {
+                                if (inQueue) {
+                                  _audio.removeFromQueue(t.trackKey);
+                                } else {
+                                  _audio.addToQueue(t);
+                                }
+                              },
+                            ),
+                            IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.add, size: 18, color: Colors.white70),
                               onPressed: () => _showAddToPlaylistDialog(ctx, t),
                             ),
                             IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
                               visualDensity: VisualDensity.compact,
                               icon: Icon(
                                 liked ? Icons.favorite : Icons.favorite_border,
