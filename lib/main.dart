@@ -1,3 +1,4 @@
+﻿import 'widgets/hidden_yt_player.dart';
 import 'package:flutter/material.dart';
 import 'models/track.dart';
 import 'screens/settings_screen.dart';
@@ -1018,6 +1019,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   Widget build(BuildContext context) {
     final p = _palette;
     return MaterialApp(
+      builder: (context, child) => MvtHiddenPlayerOverlay(child: child),
       debugShowCheckedModeBanner: false,
       title: 'MVT Music Station',
       theme: ThemeData.dark(useMaterial3: true).copyWith(

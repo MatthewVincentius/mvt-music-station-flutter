@@ -1,19 +1,23 @@
-import 'dart:async';
-import 'dart:io';
+﻿import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-import 'package:just_audio/just_audio.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+import 'package:flutter/material.dart' show Colors;
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../models/track.dart';
 import 'db_service.dart';
 import 'ytmusic_api.dart';
 
 class MvtAudioController extends ChangeNotifier {
-  final AudioPlayer player = AudioPlayer();
-  final YoutubeExplode _yt = YoutubeExplode();
+  static MvtAudioController? instance;
+  static final ValueNotifier<bool> webViewReadyNotifier = ValueNotifier<bool>(false);
+
+  WebViewController? webViewController;
+  bool _iframeReady = false;
+  bool _initializingWebView = false;
+  String? _pendingVideoId;
 
   List<TrackItem> queue = [];
   int currentIndex = -1;
@@ -32,34 +36,153 @@ class MvtAudioController extends ChangeNotifier {
       (currentIndex >= 0 && currentIndex < queue.length) ? queue[currentIndex] : null;
 
   MvtAudioController() {
-    _init();
+    instance = this;
+    _initAudioSession();
   }
 
-  Future<void> _init() async {
-    final session = await AudioSession.instance;
-    await session.configure(const AudioSessionConfiguration.music());
-    player.positionStream.listen((pos) {
-      position = pos;
-      notifyListeners();
-    });
-    player.durationStream.listen((dur) {
-      if (dur != null) {
-        duration = dur;
+  Future<void> _initAudioSession() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+    } catch (_) {}
+  }
+
+  Future<void> _ensureWebViewReady() async {
+    if (webViewController != null || _initializingWebView) return;
+    _initializingWebView = true;
+
+    final ctrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.transparent)
+      ..addJavaScriptChannel(
+        'MvtBridge',
+        onMessageReceived: (JavaScriptMessage msg) {
+          _handleJsMessage(msg.message);
+        },
+      );
+
+    if (ctrl.platform is AndroidWebViewController) {
+      final androidCtrl = ctrl.platform as AndroidWebViewController;
+      await androidCtrl.setMediaPlaybackRequiresUserGesture(false);
+    }
+
+    await ctrl.loadHtmlString(_buildMinimalHtml(), baseUrl: 'https://www.youtube.com');
+    webViewController = ctrl;
+    webViewReadyNotifier.value = true;
+    _initializingWebView = false;
+  }
+
+  String _buildMinimalHtml() {
+    return '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<style>html,body,#p{margin:0;padding:0;background:transparent;overflow:hidden;width:1px;height:1px;}</style>
+</head>
+<body>
+<div id="p"></div>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+var player=null,timer=null;
+function send(o){try{MvtBridge.postMessage(JSON.stringify(o));}catch(e){}}
+function stopTimer(){if(timer){clearInterval(timer);timer=null;}}
+function startTimer(){
+  stopTimer();
+  timer=setInterval(function(){
+    if(!player||!player.getCurrentTime)return;
+    var c=player.getCurrentTime()||0;
+    var d=player.getDuration()||0;
+    send({t:'time',c:c,d:d});
+  },500);
+}
+function onYouTubeIframeAPIReady(){
+  player=new YT.Player('p',{
+    height:'1',width:'1',
+    playerVars:{autoplay:1,playsinline:1,controls:0,fs:0,rel:0,modestbranding:1,origin:'https://www.youtube.com'},
+    events:{
+      onReady:function(){send({t:'ready'});},
+      onStateChange:function(e){
+        send({t:'state',s:e.data});
+        if(e.data===1){startTimer();}else{stopTimer();}
+      },
+      onError:function(e){stopTimer();send({t:'error',code:e.data});}
+    }
+  });
+}
+window.mvtLoad=function(id,vol){
+  if(!player||!player.loadVideoById)return;
+  try{player.setVolume(Math.round((vol||1)*100));}catch(e){}
+  player.loadVideoById(id);
+};
+window.mvtPlay=function(){if(player&&player.playVideo)player.playVideo();};
+window.mvtPause=function(){if(player&&player.pauseVideo)player.pauseVideo();};
+window.mvtSeek=function(sec){if(player&&player.seekTo)player.seekTo(sec,true);};
+window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.round(vol*100));};
+</script>
+</body>
+</html>
+''';
+  }
+
+  void _handleJsMessage(String raw) {
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final type = data['t'] as String?;
+      if (type == 'ready') {
+        _iframeReady = true;
+        final pending = _pendingVideoId;
+        if (pending != null && pending.isNotEmpty) {
+          _pendingVideoId = null;
+          _loadIntoPlayer(pending);
+        }
+      } else if (type == 'state') {
+        final s = (data['s'] as num?)?.toInt() ?? -1;
+        if (s == 1) {
+          isPlaying = true;
+          isLoading = false;
+          errorMessage = null;
+        } else if (s == 2) {
+          isPlaying = false;
+          isLoading = false;
+        } else if (s == 3) {
+          isLoading = true;
+        } else if (s == 0) {
+          isPlaying = false;
+          isLoading = false;
+          playNext();
+        }
+        notifyListeners();
+      } else if (type == 'time') {
+        final c = (data['c'] as num?)?.toDouble() ?? 0.0;
+        final d = (data['d'] as num?)?.toDouble() ?? 0.0;
+        position = Duration(milliseconds: (c * 1000).round());
+        if (d > 0) {
+          duration = Duration(milliseconds: (d * 1000).round());
+        }
+        notifyListeners();
+      } else if (type == 'error') {
+        final code = data['code']?.toString() ?? 'unknown';
+        errorMessage = 'Player error (kode: $code)';
+        isPlaying = false;
+        isLoading = false;
         notifyListeners();
       }
-    });
-    player.playerStateStream.listen((state) {
-      isPlaying = state.playing;
-      if (state.processingState == ProcessingState.completed) {
-        playNext();
-      }
-      notifyListeners();
-    });
+    } catch (_) {}
+  }
+
+  Future<void> _loadIntoPlayer(String vid) async {
+    final ctrl = webViewController;
+    if (ctrl == null) return;
+    final safeId = jsonEncode(vid);
+    await ctrl.runJavaScript('window.mvtLoad($safeId, $volume);');
   }
 
   Future<void> setVolume(double v) async {
     volume = v.clamp(0.0, 1.0);
-    await player.setVolume(volume);
+    if (_iframeReady && webViewController != null) {
+      await webViewController!.runJavaScript('window.mvtVol($volume);');
+    }
     notifyListeners();
   }
 
@@ -85,79 +208,6 @@ class MvtAudioController extends ChangeNotifier {
     return out;
   }
 
-  Future<File> _downloadToCache(String vid, Uri url, Map<String, String> headers) async {
-    final tmp = await getTemporaryDirectory();
-    final cacheDir = Directory('${tmp.path}/mvt_audio_cache');
-    if (!await cacheDir.exists()) {
-      await cacheDir.create(recursive: true);
-    }
-
-    // Keep cache compact (max 5 files)
-    try {
-      final existing = cacheDir.listSync().whereType<File>().toList()
-        ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
-      if (existing.length > 5) {
-        for (final f in existing.skip(5)) {
-          try {
-            f.deleteSync();
-          } catch (_) {}
-        }
-      }
-    } catch (_) {}
-
-    final file = File('${cacheDir.path}/$vid.m4a');
-    if (await file.exists() && await file.length() > 16384) {
-      return file;
-    }
-
-    const int chunkSize = 256 * 1024; // 256 KB
-    final client = http.Client();
-    final sink = file.openWrite();
-    try {
-      int start = 0;
-      int? total;
-      while (total == null || start < total) {
-        final end = total != null ? (start + chunkSize - 1).clamp(start, total - 1) : (start + chunkSize - 1);
-        var res = await client.get(
-          url,
-          headers: {...headers, 'Range': 'bytes=$start-$end'},
-        ).timeout(const Duration(seconds: 15));
-        if (res.statusCode != 200 && res.statusCode != 206) {
-          final sep = url.hasQuery ? '&' : '?';
-          final qUrl = Uri.parse('${url.toString()}${sep}range=$start-$end');
-          res = await client.get(qUrl, headers: headers).timeout(const Duration(seconds: 15));
-        }
-        if (res.statusCode != 200 && res.statusCode != 206) {
-          throw Exception('Cache HTTP ${res.statusCode} @$start');
-        }
-        sink.add(res.bodyBytes);
-        if (res.statusCode == 200) {
-          break;
-        }
-        final cr = res.headers['content-range'] ?? '';
-        final slash = cr.lastIndexOf('/');
-        if (slash > 0) {
-          total = int.tryParse(cr.substring(slash + 1).trim());
-        }
-        if (res.bodyBytes.isEmpty) break;
-        start += res.bodyBytes.length;
-        if (total == null && res.bodyBytes.length < chunkSize) break;
-      }
-      await sink.close();
-      if (await file.length() < 4096) {
-        try { file.deleteSync(); } catch (_) {}
-        throw Exception('Audio cache terlalu kecil (${await file.length()} B)');
-      }
-      return file;
-    } catch (e) {
-      await sink.close();
-      try { if (file.existsSync()) file.deleteSync(); } catch (_) {}
-      rethrow;
-    } finally {
-      client.close();
-    }
-  }
-
   Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue}) async {
     if (contextQueue != null && contextQueue.isNotEmpty) {
       queue = List.of(contextQueue);
@@ -175,6 +225,8 @@ class MvtAudioController extends ChangeNotifier {
 
     errorMessage = null;
     isLoading = true;
+    position = Duration.zero;
+    duration = Duration.zero;
     notifyListeners();
 
     try {
@@ -183,64 +235,51 @@ class MvtAudioController extends ChangeNotifier {
           : track.trackKey.replaceFirst('yt:', '');
       if (vid.isEmpty) throw Exception('Video ID kosong');
 
-      final res = await YtMusicApi.resolveAudioStream(vid);
-      if (res.stream == null) {
-        throw Exception('Stream gagal [${res.diagnostic}]');
-      }
-
-      // 1. Try direct streaming first
-      bool played = false;
-      try {
-        final source = AudioSource.uri(
-          res.stream!.url,
-          headers: res.stream!.headers.isEmpty ? null : res.stream!.headers,
-        );
-        await player.setAudioSource(source);
-        await player.setVolume(volume);
-        await player.play();
-        played = true;
-      } catch (_) {
-        played = false;
-      }
-
-      // 2. Fallback: download to local cache & play via ExoPlayer setFilePath (fixes Source error)
-      if (!played) {
-        File cached; try { cached = await _downloadToCache(vid, res.stream!.url, res.stream!.headers); } catch (ce) { throw Exception("$ce [${res.diagnostic}]"); }
-        await player.setFilePath(cached.path);
-        await player.setVolume(volume);
-        await player.play();
+      await _ensureWebViewReady();
+      if (_iframeReady) {
+        await _loadIntoPlayer(vid);
+      } else {
+        _pendingVideoId = vid;
       }
 
       await DbService.addHistory(track);
     } catch (e) {
       errorMessage = e.toString();
       isPlaying = false;
-      try {
-        await player.stop();
-      } catch (_) {}
-    } finally {
       isLoading = false;
       notifyListeners();
     }
   }
 
   Future<void> togglePlay() async {
+    final ctrl = webViewController;
+    if (!_iframeReady || ctrl == null) {
+      final track = currentTrack;
+      if (track != null) await playTrack(track);
+      return;
+    }
     if (isPlaying) {
-      await player.pause();
+      await ctrl.runJavaScript('window.mvtPause();');
     } else {
-      await player.play();
+      await ctrl.runJavaScript('window.mvtPlay();');
     }
   }
 
   Future<void> seek(Duration to) async {
-    await player.seek(to);
+    position = to;
+    notifyListeners();
+    final ctrl = webViewController;
+    if (_iframeReady && ctrl != null) {
+      final sec = to.inMilliseconds / 1000.0;
+      await ctrl.runJavaScript('window.mvtSeek($sec);');
+    }
   }
 
   Future<void> playNext() async {
     if (queue.isEmpty) return;
     if (repeat && currentIndex >= 0) {
       await seek(Duration.zero);
-      await player.play();
+      await webViewController?.runJavaScript('window.mvtPlay();');
       return;
     }
     if (shuffle && queue.length > 1) {
@@ -269,8 +308,9 @@ class MvtAudioController extends ChangeNotifier {
 
   @override
   void dispose() {
-    player.dispose();
-    _yt.close();
+    if (instance == this) instance = null;
+    webViewReadyNotifier.value = false;
+    webViewController = null;
     super.dispose();
   }
 }

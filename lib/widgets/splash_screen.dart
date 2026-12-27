@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/palettes.dart';
 
@@ -148,7 +148,7 @@ class _MvtSplashScreenState extends State<MvtSplashScreen>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'v1.3.6 Mobile',
+                        'v1.4.0 Mobile',
                         style: TextStyle(
                           fontSize: 10,
                           color: p.c3.withOpacity(0.75),
