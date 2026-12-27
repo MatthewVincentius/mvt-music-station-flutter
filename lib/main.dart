@@ -735,8 +735,6 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
             ),
           ),
           const SizedBox(height: 4),
-            ),
-          ),
           if (!showingSearch)
             SizedBox(
               height: 40,
@@ -1177,6 +1175,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 }
+
 
 
 
