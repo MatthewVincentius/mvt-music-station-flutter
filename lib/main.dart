@@ -300,8 +300,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
           decoration: InputDecoration(
             hintText: tr('Nama playlist...', 'Playlist name...'),
           ),
-        ),
-        actions: [
+        ,
+                      actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: Text(tr('Batal', 'Cancel')),
@@ -895,7 +895,9 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         Text(tr('SEDANG DIPUTAR', 'NOW PLAYING'), style: const TextStyle(fontSize: 12, color: Colors.white60)),
         const SizedBox(height: 10),
         GradientVisualizer(
-          palette: _palette,
+          bgRoot: _palette.bgRoot,
+                                  bgBar: _palette.bgBar,
+                                  accent: _palette.c1,
           isPlaying: _audio.isPlaying,
           position: _audio.position,
         ),
@@ -1094,7 +1096,9 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                               MaterialPageRoute(
                                 builder: (_) => MvtSearchScreen(
                                   audio: _audio,
-                                  palette: _palette,
+                                  bgRoot: _palette.bgRoot,
+                                  bgBar: _palette.bgBar,
+                                  accent: _palette.c1,
                                   likedKeys: _likedKeys,
                                   onPlayTrack: (t) => _playFromCard(ctx, t, contextQueue: null),
                                   onToggleLike: (t) async {
@@ -1109,6 +1113,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                           },
                         ),
                       ],
+                    ),
                           const SizedBox(width: 10),
                           const Text(
                             'MVT Music Station',
@@ -1155,6 +1160,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 }
+
 
 
 

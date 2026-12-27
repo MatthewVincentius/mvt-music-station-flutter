@@ -1,11 +1,12 @@
 ﻿import 'package:flutter/material.dart';
 import '../models/track.dart';
 import '../services/audio_service.dart';
-import '../theme/palettes.dart';
 
 class MvtSearchScreen extends StatefulWidget {
   final MvtAudioController audio;
-  final MvtPalette palette;
+  final Color bgRoot;
+  final Color bgBar;
+  final Color accent;
   final Set<String> likedKeys;
   final Future<void> Function(TrackItem track) onPlayTrack;
   final Future<void> Function(TrackItem track) onToggleLike;
@@ -15,7 +16,9 @@ class MvtSearchScreen extends StatefulWidget {
   const MvtSearchScreen({
     super.key,
     required this.audio,
-    required this.palette,
+    required this.bgRoot,
+    required this.bgBar,
+    required this.accent,
     required this.likedKeys,
     required this.onPlayTrack,
     required this.onToggleLike,
@@ -67,11 +70,10 @@ class _MvtSearchScreenState extends State<MvtSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.palette;
     return Scaffold(
-      backgroundColor: p.bgRoot,
+      backgroundColor: widget.bgRoot,
       appBar: AppBar(
-        backgroundColor: p.bgBar,
+        backgroundColor: widget.bgBar,
         titleSpacing: 0,
         title: Padding(
           padding: const EdgeInsets.only(right: 12),
@@ -155,7 +157,7 @@ class _MvtSearchScreenState extends State<MvtSearchScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                    color: isCurrent ? p.c1 : null,
+                    color: isCurrent ? widget.accent : null,
                   ),
                 ),
                 subtitle: Text(
@@ -174,7 +176,7 @@ class _MvtSearchScreenState extends State<MvtSearchScreen> {
                           : widget.tr('Tambah ke antrean', 'Add to queue'),
                       icon: Icon(
                         inQueue ? Icons.playlist_remove_rounded : Icons.playlist_add_rounded,
-                        color: inQueue ? p.c1 : Colors.white70,
+                        color: inQueue ? widget.accent : Colors.white70,
                         size: 21,
                       ),
                       onPressed: () {
@@ -194,7 +196,7 @@ class _MvtSearchScreenState extends State<MvtSearchScreen> {
                       visualDensity: VisualDensity.compact,
                       icon: Icon(
                         liked ? Icons.favorite : Icons.favorite_border,
-                        color: liked ? p.c1 : Colors.white70,
+                        color: liked ? widget.accent : Colors.white70,
                         size: 19,
                       ),
                       onPressed: () async {
