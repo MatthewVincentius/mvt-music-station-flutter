@@ -1,7 +1,7 @@
 ﻿name: mvt_music_station
 description: MVT Music Station Mobile - Flutter Android & iOS music player with 20 theme palettes, WebView cookie login, background playback, and gradient visualizer.
 publish_to: "none"
-version: 1.6.0+17
+version: 1.7.0+18
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -40,6 +40,7 @@ flutter_launcher_icons:
   adaptive_icon_background: "#130C21"
   adaptive_icon_foreground: "assets/images/mvt_icon.png"
   remove_alpha_ios: true
+
 
 
 

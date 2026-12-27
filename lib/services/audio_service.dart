@@ -91,6 +91,14 @@ class MvtAudioController extends ChangeNotifier {
   referrerpolicy="strict-origin-when-cross-origin"
   allow="autoplay; encrypted-media"
   src="https://www.youtube-nocookie.com/embed/$safeVid?enablejsapi=1&autoplay=1&playsinline=1&controls=0&rel=0&origin=https%3A%2F%2Fwww.youtube-nocookie.com"></iframe>
+<script>
+try{
+  Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});
+  Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});
+  document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);
+  window.addEventListener('pagehide',function(e){e.stopImmediatePropagation();},true);
+}catch(e){}
+</script>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 var player=null,timer=null;
@@ -451,4 +459,5 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     super.dispose();
   }
 }
+
 

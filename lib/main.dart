@@ -734,28 +734,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-            child: TextField(
-              controller: _searchCtrl,
-              onSubmitted: _doSearch,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: tr('Cari lagu atau artis YouTube Music...', 'Search YouTube Music songs or artists...'),
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchCtrl.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          setState(() => _searchResults = []);
-                        },
-                      )
-                    : null,
-                filled: true,
-                fillColor: Colors.white.withOpacity(0.08),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              ),
+          const SizedBox(height: 4),
             ),
           ),
           if (!showingSearch)
@@ -976,6 +955,56 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 
+  Widget _buildSearchTab(BuildContext ctx) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+          child: TextField(
+            controller: _searchCtrl,
+            onSubmitted: _doSearch,
+            onChanged: (_) => setState(() {}),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: tr('Cari lagu atau artis YouTube Music...', 'Search YouTube Music songs or artists...'),
+              prefixIcon: const Icon(Icons.search_rounded),
+              filled: true,
+              fillColor: Colors.white.withOpacity(0.08),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              suffixIcon: _searchCtrl.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _searchResults = []);
+                      },
+                    )
+                  : null,
+            ),
+          ),
+        ),
+        Expanded(
+          child: _searching
+              ? const Center(child: CircularProgressIndicator())
+              : _searchResults.isEmpty
+                  ? Center(
+                      child: Text(
+                        tr('Ketik judul lagu atau nama artis', 'Type a song title or artist name'),
+                        style: const TextStyle(color: Colors.white54),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: _searchResults.length,
+                      itemBuilder: (_, i) => _trackTile(ctx, _searchResults[i], _searchResults),
+                    ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildMiniPlayer(BuildContext ctx) {
     final cur = _audio.currentTrack;
     if (cur == null) return const SizedBox.shrink();
@@ -983,7 +1012,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     return Material(
       color: _palette.bgBar,
       child: InkWell(
-        onTap: () => setState(() => _tab = 1),
+        onTap: () => setState(() => _tab = 2),
         child: Container(
           height: 60,
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1112,6 +1141,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                       index: _tab,
                       children: [
                         _buildHome(ctx),
+                        _buildSearchTab(ctx),
                         _buildNowPlaying(ctx),
                         _buildLibrary(ctx),
                         SettingsScreen(
@@ -1125,13 +1155,14 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                     bottomNavigationBar: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (_tab != 1) _buildMiniPlayer(ctx),
+                        if (_tab != 2) _buildMiniPlayer(ctx),
                         NavigationBar(
                           backgroundColor: p.bgBar,
                           selectedIndex: _tab,
                           onDestinationSelected: (i) => setState(() => _tab = i),
                           destinations: [
                             NavigationDestination(icon: const Icon(Icons.home_rounded), label: tr('Beranda', 'Home')),
+                            NavigationDestination(icon: const Icon(Icons.search_rounded), label: tr('Cari', 'Search')),
                             NavigationDestination(icon: const Icon(Icons.graphic_eq), label: tr('Putar', 'Playing')),
                             NavigationDestination(icon: const Icon(Icons.library_music), label: tr('Pustaka', 'Library')),
                             NavigationDestination(icon: const Icon(Icons.settings), label: tr('Pengaturan', 'Settings')),
@@ -1146,6 +1177,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 }
+
 
 
 
