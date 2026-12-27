@@ -110,21 +110,44 @@ class MvtAudioController extends ChangeNotifier {
       return file;
     }
 
-    final req = http.Request('GET', url);
-    req.headers.addAll(headers);
+    const int chunkSize = 1024 * 1024; // 1 MB
     final client = http.Client();
+    final sink = file.openWrite();
     try {
-      final streamed = await client.send(req).timeout(const Duration(seconds: 20));
-      if (streamed.statusCode != 200 && streamed.statusCode != 206) {
-        throw Exception('Cache HTTP ${streamed.statusCode}');
+      int start = 0;
+      int? total;
+      while (total == null || start < total) {
+        final end = total != null ? (start + chunkSize - 1).clamp(start, total - 1) : (start + chunkSize - 1);
+        final res = await client.get(
+          url,
+          headers: {...headers, 'Range': 'bytes=$start-$end'},
+        ).timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200 && res.statusCode != 206) {
+          throw Exception('Cache HTTP ${res.statusCode} @$start');
+        }
+        sink.add(res.bodyBytes);
+        if (res.statusCode == 200) {
+          break;
+        }
+        final cr = res.headers['content-range'] ?? '';
+        final slash = cr.lastIndexOf('/');
+        if (slash > 0) {
+          total = int.tryParse(cr.substring(slash + 1).trim());
+        }
+        if (res.bodyBytes.isEmpty) break;
+        start += res.bodyBytes.length;
+        if (total == null && res.bodyBytes.length < chunkSize) break;
       }
-      final sink = file.openWrite();
-      await streamed.stream.pipe(sink);
       await sink.close();
       if (await file.length() < 4096) {
+        try { file.deleteSync(); } catch (_) {}
         throw Exception('Audio cache terlalu kecil (${await file.length()} B)');
       }
       return file;
+    } catch (e) {
+      await sink.close();
+      try { if (file.existsSync()) file.deleteSync(); } catch (_) {}
+      rethrow;
     } finally {
       client.close();
     }

@@ -232,7 +232,7 @@ class YtMusicApi {
         title = _extractRunsText(cols[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']);
         if (cols.length > 1) {
           final sub = _extractRunsText(cols[1]?['musicResponsiveListItemFlexColumnRenderer']?['text']);
-          if (sub.isNotEmpty) artist = sub.split('â€¢').first.trim();
+          if (sub.isNotEmpty) artist = sub.split('Ã¢â‚¬Â¢').first.trim();
         }
       }
       if (title.isEmpty) return null;
@@ -259,7 +259,7 @@ class YtMusicApi {
       final title = _extractRunsText(item['title']);
       if (title.isEmpty) return null;
       final sub = _extractRunsText(item['subtitle']);
-      final artist = sub.isNotEmpty ? sub.split('â€¢').first.trim() : 'YouTube Music';
+      final artist = sub.isNotEmpty ? sub.split('Ã¢â‚¬Â¢').first.trim() : 'YouTube Music';
       final thumb = _extractThumb(item);
       return TrackItem(
         trackKey: 'yt:$vid',
@@ -431,7 +431,7 @@ class YtMusicApi {
           }
           try {
             final probe = await http
-                .get(uri, headers: {...playHeaders, 'Range': 'bytes=0-1'})
+                .get(uri, headers: {...playHeaders, 'Range': 'bytes=0-65535'})
                 .timeout(const Duration(seconds: 5));
             lastProbe = probe.statusCode;
             if (probe.statusCode == 200 || probe.statusCode == 206) {
