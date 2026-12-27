@@ -17,6 +17,7 @@ class MvtAudioController extends ChangeNotifier {
   WebViewController? webViewController;
   bool _iframeReady = false;
   bool _initializingWebView = false;
+  bool _isRefillingQueue = false;
   String? _pendingVideoId;
 
   List<TrackItem> queue = [];
@@ -177,6 +178,64 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     } catch (_) {}
   }
 
+  String _cleanArtist(String raw) {
+    return raw
+        .split('•')
+        .first
+        .replaceAll(' - Topic', '')
+        .trim();
+  }
+
+  Future<bool> _refillQueueIfNeeded(TrackItem seed, {bool force = false}) async {
+    if (!autoplay || _isRefillingQueue) return false;
+    final remaining = queue.length - currentIndex - 1;
+    if (!force && remaining > 1) return false;
+
+    _isRefillingQueue = true;
+    try {
+      final artist = _cleanArtist(seed.artist);
+      final existingKeys = queue.map((t) => t.trackKey).toSet();
+      final existingIds = queue
+          .map((t) => t.youtubeId)
+          .where((id) => id.isNotEmpty)
+          .toSet();
+
+      final queries = <String>[
+        if (artist.isNotEmpty) '$artist mix',
+        if (artist.isNotEmpty) '$artist songs',
+        if (seed.title.trim().isNotEmpty) '${seed.title.split('[').first.split('(').first.trim()} mix',
+      ];
+
+      final added = <TrackItem>[];
+      for (final q in queries) {
+        if (added.length >= 10) break;
+        List<TrackItem> results = [];
+        try {
+          results = await YtMusicApi.searchMusic(q);
+        } catch (_) {}
+
+        for (final t in results) {
+          if (added.length >= 10) break;
+          if (existingKeys.contains(t.trackKey)) continue;
+          if (t.youtubeId.isNotEmpty && existingIds.contains(t.youtubeId)) continue;
+          existingKeys.add(t.trackKey);
+          if (t.youtubeId.isNotEmpty) existingIds.add(t.youtubeId);
+          added.add(t);
+        }
+        if (added.length >= 5) break;
+      }
+
+      if (added.isNotEmpty) {
+        queue.addAll(added);
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } finally {
+      _isRefillingQueue = false;
+    }
+  }
+
   Future<void> _loadIntoPlayer(String vid) async {
     final ctrl = webViewController;
     if (ctrl == null) return;
@@ -205,7 +264,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     final out = <HomeShelf>[];
     final mixes = await YtMusicApi.searchMusic(
       (history != null && history.isNotEmpty)
-          ? '${history.first.artist} music'
+          ? '${_cleanArtist(history.first.artist)} music'
           : 'top music hits indonesia 2026',
     );
     if (mixes.isNotEmpty) out.add(HomeShelf('Song mixes', mixes));
@@ -252,6 +311,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       }
 
       await DbService.addHistory(track);
+      unawaited(_refillQueueIfNeeded(track));
     } catch (e) {
       errorMessage = e.toString();
       isPlaying = false;
@@ -300,6 +360,15 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     final nextIdx = currentIndex + 1;
     if (nextIdx < queue.length) {
       await playTrack(queue[nextIdx]);
+      return;
+    }
+    // Auto-refill when queue reaches the end
+    final seed = currentTrack;
+    if (autoplay && seed != null) {
+      final added = await _refillQueueIfNeeded(seed, force: true);
+      if (added && (currentIndex + 1) < queue.length) {
+        await playTrack(queue[currentIndex + 1]);
+      }
     }
   }
 
