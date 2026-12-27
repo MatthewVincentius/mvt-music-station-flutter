@@ -190,7 +190,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         builder: (_, setDlg) => Stack(
           children: [
             Positioned(
-              right: 36,
+              right: 68,
               bottom: 146,
               child: Material(
                 color: Colors.transparent,
@@ -1106,3 +1106,4 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 }
+

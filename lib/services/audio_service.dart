@@ -47,7 +47,7 @@ class MvtAudioController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _ensureWebViewReady() async {
+  Future<void> _ensureWebViewReady(String initialVideoId) async {
     if (webViewController != null || _initializingWebView) return;
     _initializingWebView = true;
 
@@ -66,22 +66,30 @@ class MvtAudioController extends ChangeNotifier {
       await androidCtrl.setMediaPlaybackRequiresUserGesture(false);
     }
 
-    await ctrl.loadHtmlString(_buildMinimalHtml(), baseUrl: 'https://www.youtube.com');
+    await ctrl.loadHtmlString(
+      _buildMinimalHtml(initialVideoId),
+      baseUrl: 'https://www.youtube-nocookie.com',
+    );
     webViewController = ctrl;
     webViewReadyNotifier.value = true;
     _initializingWebView = false;
   }
 
-  String _buildMinimalHtml() {
+  String _buildMinimalHtml(String vid) {
+    final safeVid = Uri.encodeQueryComponent(vid);
     return '''
 <!DOCTYPE html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<style>html,body,#p{margin:0;padding:0;background:transparent;overflow:hidden;width:1px;height:1px;}</style>
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>html,body,iframe{margin:0;padding:0;border:0;background:transparent;overflow:hidden;width:1px;height:1px;}</style>
 </head>
 <body>
-<div id="p"></div>
+<iframe id="p" width="1" height="1" frameborder="0"
+  referrerpolicy="strict-origin-when-cross-origin"
+  allow="autoplay; encrypted-media"
+  src="https://www.youtube-nocookie.com/embed/$safeVid?enablejsapi=1&autoplay=1&playsinline=1&controls=0&rel=0&origin=https%3A%2F%2Fwww.youtube-nocookie.com"></iframe>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 var player=null,timer=null;
@@ -98,8 +106,6 @@ function startTimer(){
 }
 function onYouTubeIframeAPIReady(){
   player=new YT.Player('p',{
-    height:'1',width:'1',
-    playerVars:{autoplay:1,playsinline:1,controls:0,fs:0,rel:0,modestbranding:1,origin:'https://www.youtube.com'},
     events:{
       onReady:function(){send({t:'ready'});},
       onStateChange:function(e){
@@ -235,11 +241,14 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           : track.trackKey.replaceFirst('yt:', '');
       if (vid.isEmpty) throw Exception('Video ID kosong');
 
-      await _ensureWebViewReady();
-      if (_iframeReady) {
-        await _loadIntoPlayer(vid);
-      } else {
-        _pendingVideoId = vid;
+      final firstInit = webViewController == null;
+      await _ensureWebViewReady(vid);
+      if (!firstInit) {
+        if (_iframeReady) {
+          await _loadIntoPlayer(vid);
+        } else {
+          _pendingVideoId = vid;
+        }
       }
 
       await DbService.addHistory(track);
