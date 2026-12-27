@@ -33,7 +33,7 @@ Future<void> main() async {
       androidStopForegroundOnPause: true,
       androidShowNotificationBadge: true,
       androidNotificationIcon: 'mipmap/ic_launcher',
-    ).timeout(const Duration(seconds: 3));
+    );
     MvtAudioController.bgInitialized = true;
   } catch (e) {
     debugPrint('JustAudioBackground init failed: $e');
