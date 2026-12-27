@@ -1,9 +1,11 @@
-﻿import 'screens/search_screen.dart';
+import 'screens/search_screen.dart';
 import 'widgets/hidden_yt_player.dart';
 import 'package:flutter/material.dart';
 import 'models/track.dart';
 import 'screens/settings_screen.dart';
+import 'package:audio_service/audio_service.dart';
 import 'services/audio_service.dart';
+import 'services/media_handler.dart';
 import 'services/db_service.dart';
 import 'services/ytmusic_api.dart';
 import 'theme/palettes.dart';
@@ -12,6 +14,19 @@ import 'widgets/visualizer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    final handler = await AudioService.init(
+      builder: () => MvtAudioHandler(),
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'com.mvt.musicstation.audio',
+        androidNotificationChannelName: 'MVT Music Station Playback',
+        androidNotificationOngoing: true,
+        androidStopForegroundOnPause: true,
+        androidNotificationIcon: 'mipmap/ic_launcher',
+      ),
+    );
+    MvtAudioController.mediaHandler = handler;
+  } catch (_) {}
   ErrorWidget.builder = (FlutterErrorDetails details) => Material(
         color: const Color(0xFF130C21),
         child: Center(
@@ -64,6 +79,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   @override
   void initState() {
     super.initState();
+    MvtAudioController.mediaHandler?.attach(_audio);
     _audio.addListener(() {
       if (mounted) setState(() {});
     });

@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:audio_session/audio_session.dart';
@@ -8,10 +8,12 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../models/track.dart';
 import 'db_service.dart';
+import 'media_handler.dart';
 import 'ytmusic_api.dart';
 
 class MvtAudioController extends ChangeNotifier {
   static MvtAudioController? instance;
+  static MvtAudioHandler? mediaHandler;
   static final ValueNotifier<bool> webViewReadyNotifier = ValueNotifier<bool>(false);
 
   WebViewController? webViewController;
@@ -39,6 +41,12 @@ class MvtAudioController extends ChangeNotifier {
   MvtAudioController() {
     instance = this;
     _initAudioSession();
+  }
+
+  @override
+  void notifyListeners() {
+    mediaHandler?.syncFromController();
+    super.notifyListeners();
   }
 
   Future<void> _initAudioSession() async {
@@ -240,15 +248,23 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   Future<void> clearQueue() async {
-    queue.clear();
-    currentIndex = -1;
-    isPlaying = false;
-    isLoading = false;
-    position = Duration.zero;
-    duration = Duration.zero;
-    errorMessage = null;
-    if (_iframeReady) {
-      await webViewController?.runJavaScript('window.mvtPause();');
+    final cur = currentTrack;
+    if (cur != null) {
+      queue
+        ..clear()
+        ..add(cur);
+      currentIndex = 0;
+    } else {
+      queue.clear();
+      currentIndex = -1;
+      isPlaying = false;
+      isLoading = false;
+      position = Duration.zero;
+      duration = Duration.zero;
+      errorMessage = null;
+      if (_iframeReady) {
+        await webViewController?.runJavaScript('window.mvtPause();');
+      }
     }
     notifyListeners();
   }

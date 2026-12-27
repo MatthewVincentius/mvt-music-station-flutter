@@ -49,7 +49,7 @@ jobs:
               "android.permission.ACCESS_NETWORK_STATE",
               "android.permission.WAKE_LOCK",
               "android.permission.FOREGROUND_SERVICE",
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",`n              "android.permission.POST_NOTIFICATIONS",
           ]
           missing = [f'    <uses-permission android:name="{perm}"/>' for perm in perms if perm not in txt]
           if missing:
@@ -57,7 +57,7 @@ jobs:
           if "com.ryanheise.audioservice.AudioService" not in txt:
               svc = (
                   '\n        <service android:name="com.ryanheise.audioservice.AudioService"'
-                  ' android:foregroundServiceType="mediaPlayback" android:exported="true">'
+                  ' android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" android:exported="true">'
                   '\n            <intent-filter>'
                   '\n                <action android:name="android.media.browse.MediaBrowserService" />'
                   '\n            </intent-filter>'
@@ -72,6 +72,13 @@ jobs:
               txt = txt.replace("</application>", svc, 1)
           p.write_text(txt, encoding="utf-8")
           print("Patched AndroidManifest.xml successfully")
+          for kt in pathlib.Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):
+              k = kt.read_text(encoding="utf-8")
+              if "AudioServiceActivity" not in k:
+                  k = k.replace("io.flutter.embedding.android.FlutterActivity", "com.ryanheise.audioservice.AudioServiceActivity")
+                  k = k.replace(": FlutterActivity()", ": AudioServiceActivity()")
+                  kt.write_text(k, encoding="utf-8")
+                  print("Patched MainActivity.kt -> AudioServiceActivity:", kt)
           PY
 
       - name: Skip buggy Android lint vital check
