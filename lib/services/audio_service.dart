@@ -110,7 +110,7 @@ class MvtAudioController extends ChangeNotifier {
       return file;
     }
 
-    const int chunkSize = 1024 * 1024; // 1 MB
+    const int chunkSize = 256 * 1024; // 256 KB
     final client = http.Client();
     final sink = file.openWrite();
     try {
@@ -118,10 +118,15 @@ class MvtAudioController extends ChangeNotifier {
       int? total;
       while (total == null || start < total) {
         final end = total != null ? (start + chunkSize - 1).clamp(start, total - 1) : (start + chunkSize - 1);
-        final res = await client.get(
+        var res = await client.get(
           url,
           headers: {...headers, 'Range': 'bytes=$start-$end'},
         ).timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200 && res.statusCode != 206) {
+          final sep = url.hasQuery ? '&' : '?';
+          final qUrl = Uri.parse('${url.toString()}${sep}range=$start-$end');
+          res = await client.get(qUrl, headers: headers).timeout(const Duration(seconds: 15));
+        }
         if (res.statusCode != 200 && res.statusCode != 206) {
           throw Exception('Cache HTTP ${res.statusCode} @$start');
         }
@@ -200,7 +205,7 @@ class MvtAudioController extends ChangeNotifier {
 
       // 2. Fallback: download to local cache & play via ExoPlayer setFilePath (fixes Source error)
       if (!played) {
-        final cached = await _downloadToCache(vid, res.stream!.url, res.stream!.headers);
+        File cached; try { cached = await _downloadToCache(vid, res.stream!.url, res.stream!.headers); } catch (ce) { throw Exception("$ce [${res.diagnostic}]"); }
         await player.setFilePath(cached.path);
         await player.setVolume(volume);
         await player.play();
