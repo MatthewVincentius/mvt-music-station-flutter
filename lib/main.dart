@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'models/track.dart';
 import 'screens/settings_screen.dart';
 import 'services/audio_service.dart';
@@ -25,20 +24,6 @@ Future<void> main() async {
           ),
         ),
       );
-  try {
-    await JustAudioBackground.init(
-      androidNotificationChannelId: 'com.mvt.musicstation.channel.audio',
-      androidNotificationChannelName: 'MVT Music Station Playback',
-      androidNotificationOngoing: true,
-      androidStopForegroundOnPause: true,
-      androidShowNotificationBadge: true,
-      androidNotificationIcon: 'mipmap/ic_launcher',
-    );
-    MvtAudioController.bgInitialized = true;
-  } catch (e) {
-    debugPrint('JustAudioBackground init failed: $e');
-    MvtAudioController.bgInitialized = false;
-  }
   runApp(const MvtMobileApp());
 }
 

@@ -3,14 +3,12 @@ import 'dart:math';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/track.dart';
 import 'db_service.dart';
 import 'ytmusic_api.dart';
 
 class MvtAudioController extends ChangeNotifier {
-  static bool bgInitialized = false;
 
   final AudioPlayer player = AudioPlayer();
   final YoutubeExplode _yt = YoutubeExplode();
@@ -114,26 +112,8 @@ class MvtAudioController extends ChangeNotifier {
       if (res.stream == null) {
         throw Exception('Stream gagal [${res.diagnostic}]');
       }
-
-      final artUri = (track.thumbnail.isNotEmpty && track.thumbnail.startsWith('http'))
-          ? Uri.tryParse(track.thumbnail)
-          : null;
-
-      final source = AudioSource.uri(
-        res.stream!.url,
-        headers: res.stream!.headers.isEmpty ? null : res.stream!.headers,
-        tag: bgInitialized
-            ? MediaItem(
-                id: vid,
-                title: track.title,
-                artist: track.artist,
-                duration: track.durationSec > 0 ? Duration(seconds: track.durationSec) : null,
-                artUri: (artUri != null && artUri.host.isNotEmpty) ? artUri : null,
-              )
-            : null,
-      );
-
-      await player.setAudioSource(source);
+      final source = AudioSource.uri(res.stream!.url, headers: res.stream!.headers.isEmpty ? null : res.stream!.headers);
+await player.setAudioSource(source);
       await player.setVolume(volume);
       await player.play();
       await DbService.addHistory(track);
