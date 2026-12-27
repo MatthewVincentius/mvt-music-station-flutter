@@ -1,15 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/track.dart';
 import 'db_service.dart';
 import 'ytmusic_api.dart';
 
 class MvtAudioController extends ChangeNotifier {
-
   final AudioPlayer player = AudioPlayer();
   final YoutubeExplode _yt = YoutubeExplode();
 
@@ -83,6 +85,51 @@ class MvtAudioController extends ChangeNotifier {
     return out;
   }
 
+  Future<File> _downloadToCache(String vid, Uri url, Map<String, String> headers) async {
+    final tmp = await getTemporaryDirectory();
+    final cacheDir = Directory('${tmp.path}/mvt_audio_cache');
+    if (!await cacheDir.exists()) {
+      await cacheDir.create(recursive: true);
+    }
+
+    // Keep cache compact (max 5 files)
+    try {
+      final existing = cacheDir.listSync().whereType<File>().toList()
+        ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+      if (existing.length > 5) {
+        for (final f in existing.skip(5)) {
+          try {
+            f.deleteSync();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+
+    final file = File('${cacheDir.path}/$vid.m4a');
+    if (await file.exists() && await file.length() > 16384) {
+      return file;
+    }
+
+    final req = http.Request('GET', url);
+    req.headers.addAll(headers);
+    final client = http.Client();
+    try {
+      final streamed = await client.send(req).timeout(const Duration(seconds: 20));
+      if (streamed.statusCode != 200 && streamed.statusCode != 206) {
+        throw Exception('Cache HTTP ${streamed.statusCode}');
+      }
+      final sink = file.openWrite();
+      await streamed.stream.pipe(sink);
+      await sink.close();
+      if (await file.length() < 4096) {
+        throw Exception('Audio cache terlalu kecil (${await file.length()} B)');
+      }
+      return file;
+    } finally {
+      client.close();
+    }
+  }
+
   Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue}) async {
     if (contextQueue != null && contextQueue.isNotEmpty) {
       queue = List.of(contextQueue);
@@ -112,10 +159,30 @@ class MvtAudioController extends ChangeNotifier {
       if (res.stream == null) {
         throw Exception('Stream gagal [${res.diagnostic}]');
       }
-      final source = AudioSource.uri(res.stream!.url, headers: res.stream!.headers.isEmpty ? null : res.stream!.headers);
-await player.setAudioSource(source);
-      await player.setVolume(volume);
-      await player.play();
+
+      // 1. Try direct streaming first
+      bool played = false;
+      try {
+        final source = AudioSource.uri(
+          res.stream!.url,
+          headers: res.stream!.headers.isEmpty ? null : res.stream!.headers,
+        );
+        await player.setAudioSource(source);
+        await player.setVolume(volume);
+        await player.play();
+        played = true;
+      } catch (_) {
+        played = false;
+      }
+
+      // 2. Fallback: download to local cache & play via ExoPlayer setFilePath (fixes Source error)
+      if (!played) {
+        final cached = await _downloadToCache(vid, res.stream!.url, res.stream!.headers);
+        await player.setFilePath(cached.path);
+        await player.setVolume(volume);
+        await player.play();
+      }
+
       await DbService.addHistory(track);
     } catch (e) {
       errorMessage = e.toString();
