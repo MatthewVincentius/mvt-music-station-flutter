@@ -71,7 +71,6 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   Future<List<TrackItem>> searchYouTube(String query) async {
-    // Prefer InnerTube YTMusic API (no getT<String> crash!)
     try {
       final res = await YtMusicApi.searchMusic(query);
       if (res.isNotEmpty) return res;
@@ -93,13 +92,11 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   Future<List<TrackItem>> loadRecommendations({List<TrackItem>? history}) async {
-    // 1. Try real personalized YouTube Music Home feed (uses saved cookies + SAPISIDHASH)
     try {
       final home = await YtMusicApi.fetchHomeFeed();
       if (home.isNotEmpty) return home;
     } catch (_) {}
 
-    // 2. Fallback to InnerTube search using listening history or default seeds
     final rng = Random();
     String seed;
     if (history != null && history.isNotEmpty) {
@@ -134,31 +131,53 @@ class MvtAudioController extends ChangeNotifier {
       final vid = track.youtubeId.isNotEmpty
           ? track.youtubeId
           : track.trackKey.replaceFirst('yt:', '');
+      if (vid.isEmpty) {
+        throw Exception('Video ID kosong');
+      }
 
       Uri? streamUri;
       Map<String, String> streamHeaders = const {};
+      final notes = <String>[];
 
-      // 1. Multi-client InnerTube resolver with 200/206 Range probe (anti-403!)
+      // 1. Multi-client InnerTube resolver with 200/206 Range probe
       final resolved = await YtMusicApi.resolveAudioStream(vid);
-      if (resolved != null) {
+      if (resolved != null && resolved.url.hasScheme && resolved.url.host.isNotEmpty) {
         streamUri = resolved.url;
         streamHeaders = resolved.headers;
       } else {
-        // 2. Fallback to youtube_explode_dart without mismatched User-Agent
-        StreamManifest manifest;
+        notes.add('InnerTube:none');
+        // 2. Fallback to youtube_explode_dart (validate URI host!)
         try {
-          manifest = await _yt.videos.streamsClient.getManifest(
-            vid,
-            ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.safari, YoutubeApiClient.ios],
-          );
-        } catch (_) {
-          manifest = await _yt.videos.streamsClient.getManifest(vid);
+          StreamManifest manifest;
+          try {
+            manifest = await _yt.videos.streamsClient.getManifest(
+              vid,
+              ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios, YoutubeApiClient.safari],
+            );
+          } catch (e) {
+            notes.add('yt_exp_clients:$e');
+            manifest = await _yt.videos.streamsClient.getManifest(vid);
+          }
+          final candidates = manifest.audioOnly.toList()
+            ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
+          for (final s in candidates) {
+            if (s.url.hasScheme && s.url.host.isNotEmpty) {
+              streamUri = s.url;
+              break;
+            }
+          }
+        } catch (e) {
+          notes.add('yt_exp:$e');
         }
-        if (manifest.audioOnly.isEmpty) {
-          throw Exception('No playable audio stream found');
-        }
-        streamUri = manifest.audioOnly.withHighestBitrate().url;
       }
+
+      if (streamUri == null || !streamUri.hasScheme || streamUri.host.isEmpty) {
+        throw Exception('Stream tidak ditemukan (${notes.join(" | ")})');
+      }
+
+      final artUri = (track.thumbnail.isNotEmpty && track.thumbnail.startsWith('http'))
+          ? Uri.tryParse(track.thumbnail)
+          : null;
 
       final source = AudioSource.uri(
         streamUri,
@@ -169,7 +188,7 @@ class MvtAudioController extends ChangeNotifier {
                 title: track.title,
                 artist: track.artist,
                 duration: track.durationSec > 0 ? Duration(seconds: track.durationSec) : null,
-                artUri: track.thumbnail.isNotEmpty ? Uri.tryParse(track.thumbnail) : null,
+                artUri: (artUri != null && artUri.host.isNotEmpty) ? artUri : null,
               )
             : null,
       );
@@ -180,6 +199,10 @@ class MvtAudioController extends ChangeNotifier {
       await DbService.addHistory(track);
     } catch (e) {
       errorMessage = e.toString();
+      isPlaying = false;
+      try {
+        await player.stop();
+      } catch (_) {}
     } finally {
       isLoading = false;
       notifyListeners();
