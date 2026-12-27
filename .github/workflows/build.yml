@@ -49,7 +49,8 @@ jobs:
               "android.permission.ACCESS_NETWORK_STATE",
               "android.permission.WAKE_LOCK",
               "android.permission.FOREGROUND_SERVICE",
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",`n              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+              "android.permission.POST_NOTIFICATIONS",
           ]
           missing = [f'    <uses-permission android:name="{perm}"/>' for perm in perms if perm not in txt]
           if missing:
@@ -74,11 +75,30 @@ jobs:
           print("Patched AndroidManifest.xml successfully")
           for kt in pathlib.Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):
               k = kt.read_text(encoding="utf-8")
-              if "AudioServiceActivity" not in k:
-                  k = k.replace("io.flutter.embedding.android.FlutterActivity", "com.ryanheise.audioservice.AudioServiceActivity")
-                  k = k.replace(": FlutterActivity()", ": AudioServiceActivity()")
-                  kt.write_text(k, encoding="utf-8")
-                  print("Patched MainActivity.kt -> AudioServiceActivity:", kt)
+              pkg_line = next((ln for ln in k.splitlines() if ln.strip().startswith("package ")), "package com.mvt.musicstation.mvt_music_station")
+              new_kt = (
+                  f"{pkg_line}\n\n"
+                  "import android.Manifest\n"
+                  "import android.content.pm.PackageManager\n"
+                  "import android.os.Build\n"
+                  "import android.os.Bundle\n"
+                  "import androidx.core.app.ActivityCompat\n"
+                  "import androidx.core.content.ContextCompat\n"
+                  "import com.ryanheise.audioservice.AudioServiceActivity\n\n"
+                  "class MainActivity : AudioServiceActivity() {\n"
+                  "    override fun onCreate(savedInstanceState: Bundle?) {\n"
+                  "        super.onCreate(savedInstanceState)\n"
+                  "        if (Build.VERSION.SDK_INT >= 33) {\n"
+                  "            val perm = Manifest.permission.POST_NOTIFICATIONS\n"
+                  "            if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {\n"
+                  "                ActivityCompat.requestPermissions(this, arrayOf(perm), 1001)\n"
+                  "            }\n"
+                  "        }\n"
+                  "    }\n"
+                  "}\n"
+              )
+              kt.write_text(new_kt, encoding="utf-8")
+              print("Patched MainActivity.kt -> AudioServiceActivity + POST_NOTIFICATIONS:", kt)
           PY
 
       - name: Skip buggy Android lint vital check

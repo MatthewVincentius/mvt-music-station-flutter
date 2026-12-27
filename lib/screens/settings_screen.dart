@@ -295,6 +295,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
           connected: _spConnected,
           isSpotify: true,
         ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: p.bgSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.borderStrong),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr(
+                  'Tips Background Playback (Semua HP Android)',
+                  'Background Playback Tips (All Android Phones)',
+                ),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                tr(
+                  'Agar musik tetap jalan saat layar mati atau aplikasi diminimize di Redmi/Xiaomi, Infinix, Oppo/Realme, atau Vivo: izinkan Notifikasi, lalu atur Penghemat Baterai aplikasi ke "Tidak ada pembatasan" (dan aktifkan Autostart bila tersedia).',
+                  'To keep music playing with the screen off or minimized on Redmi/Xiaomi, Infinix, Oppo/Realme, or Vivo: allow Notifications, set Battery Saver to "Unrestricted", and enable Autostart if available.',
+                ),
+                style: const TextStyle(fontSize: 11.5, color: Colors.white70, height: 1.4),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 20),
         Center(
           child: Text(
