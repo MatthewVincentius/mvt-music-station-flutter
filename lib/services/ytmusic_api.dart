@@ -119,7 +119,11 @@ class YtMusicApi {
   static String? _extractNextContinuation(dynamic conts) {
     if (conts is! List) return null;
     for (final c in conts) {
-      final tok = c is Map ? c['nextContinuationData']?['continuation']?.toString() : null;
+      dynamic tokVal;
+      if (c is Map) {
+        tokVal = c['nextContinuationData']?['continuation'];
+      }
+      final tok = tokVal?.toString();
       if (tok != null && tok.isNotEmpty) return tok;
     }
     return null;
