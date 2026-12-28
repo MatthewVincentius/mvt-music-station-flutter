@@ -7,6 +7,7 @@ import 'package:flutter/material.dart' show Colors;
 import 'package:just_audio/just_audio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt_ex;
 import '../models/track.dart';
 import 'db_service.dart';
 import 'media_handler.dart';
@@ -19,6 +20,7 @@ class MvtAudioController extends ChangeNotifier {
 
   final AudioPlayer _player = AudioPlayer();
   bool _useNative = false;
+  String engineLabel = 'IDLE';
 
   WebViewController? webViewController;
   bool _iframeReady = false;
@@ -476,6 +478,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
             } catch (_) {}
           }
           _useNative = true;
+          engineLabel = 'EXO';
           await _player.setAudioSource(
             AudioSource.uri(resolved.stream!.url, headers: resolved.stream!.headers),
           );
@@ -487,9 +490,40 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         playedNative = false;
       }
 
-      // 2) Fallback: YouTube IFrame WebView if direct stream could not be resolved
+      // 2) Secondary native extractor: youtube_explode_dart audio-only stream
+      if (!playedNative) {
+        yt_ex.YoutubeExplode? yt;
+        try {
+          yt = yt_ex.YoutubeExplode();
+          final manifest = await yt.videos.streamsClient
+              .getManifest(vid)
+              .timeout(const Duration(seconds: 10));
+          final audioOnly = manifest.audioOnly;
+          if (audioOnly.isNotEmpty) {
+            final best = audioOnly.withHighestBitrate();
+            if (_iframeReady) {
+              try {
+                await webViewController?.runJavaScript('window.mvtPause();');
+              } catch (_) {}
+            }
+            _useNative = true;
+            engineLabel = 'YTEX';
+            await _player.setAudioSource(AudioSource.uri(best.url));
+            await _player.setVolume(volume);
+            await _player.play();
+            playedNative = true;
+          }
+        } catch (_) {
+          playedNative = false;
+        } finally {
+          yt?.close();
+        }
+      }
+
+      // 3) Fallback: YouTube IFrame WebView if direct streams could not be resolved
       if (!playedNative) {
         _useNative = false;
+        engineLabel = 'WEB';
         try {
           await _player.stop();
         } catch (_) {}
