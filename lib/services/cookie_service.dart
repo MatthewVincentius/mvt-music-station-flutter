@@ -12,7 +12,6 @@ class CookieService {
   static const MethodChannel _cookieChannel = MethodChannel('com.mvt.musicstation/cookies');
 
   static const List<String> ytDomains = [
-    'https://accounts.google.com',
     'https://www.youtube.com',
     'https://music.youtube.com',
   ];
@@ -28,7 +27,8 @@ class CookieService {
 
   static Future<bool> hasYtCookies() async {
     final c = await getYtCookies();
-    return c.contains('SAPISID') || c.contains('SID=') || c.contains('__Secure-1PSID');
+    return c.contains('SAPISID') &&
+        (c.contains('__Secure-1PSID') || c.contains('__Secure-3PSID') || c.contains('SID='));
   }
 
   static Future<bool> hasSpCookies() async {
@@ -36,22 +36,34 @@ class CookieService {
     return c.contains('sp_dc');
   }
 
-  static bool hasAuthCookieHeader(String cookieHeader, {required bool isSpotify}) {
-    if (cookieHeader.isEmpty) return false;
-    final parts = cookieHeader.split(';');
-    for (final part in parts) {
+  static Map<String, String> _parseHeaderMap(String cookieHeader) {
+    final map = <String, String>{};
+    if (cookieHeader.isEmpty) return map;
+    for (final part in cookieHeader.split(';')) {
       final eq = part.indexOf('=');
       if (eq <= 0) continue;
       final name = part.substring(0, eq).trim();
       final val = part.substring(eq + 1).trim();
-      if (val.isEmpty) continue;
-      if (isSpotify) {
-        if (name == 'sp_dc') return true;
-      } else {
-        if (name == 'SAPISID') return true;
+      if (name.isNotEmpty && val.isNotEmpty) {
+        map[name] = val;
       }
     }
-    return false;
+    return map;
+  }
+
+  static bool hasAuthCookieHeader(String cookieHeader, {required bool isSpotify}) {
+    final map = _parseHeaderMap(cookieHeader);
+    if (isSpotify) {
+      return map.containsKey('sp_dc');
+    }
+    final hasSapisid = map.containsKey('SAPISID') ||
+        map.containsKey('__Secure-3PAPISID') ||
+        map.containsKey('__Secure-1PAPISID');
+    final hasSid = map.containsKey('__Secure-1PSID') ||
+        map.containsKey('__Secure-3PSID') ||
+        map.containsKey('SID');
+    final hasLoginInfo = map.containsKey('LOGIN_INFO');
+    return hasSapisid && hasSid && hasLoginInfo;
   }
 
   static Future<String> getNativeWebViewCookies({required bool isSpotify}) async {
@@ -110,10 +122,12 @@ class _CookieLoginWebViewState extends State<CookieLoginWebView> {
   bool _saving = false;
   bool _autoClosed = false;
   int _progress = 0;
+  String _currentUrl = '';
 
   @override
   void initState() {
     super.initState();
+    _currentUrl = widget.targetUrl;
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
@@ -121,14 +135,20 @@ class _CookieLoginWebViewState extends State<CookieLoginWebView> {
           onProgress: (p) {
             if (mounted) setState(() => _progress = p);
           },
-          onUrlChange: (_) => _checkAutoLogin(),
-          onPageFinished: (_) => _checkAutoLogin(),
+          onUrlChange: (change) {
+            if (change.url != null) _currentUrl = change.url!;
+            _checkAutoLogin();
+          },
+          onPageFinished: (url) {
+            _currentUrl = url;
+            _checkAutoLogin();
+          },
         ),
       )
       ..loadRequest(Uri.parse(widget.targetUrl));
 
     _pollTimer = Timer.periodic(
-      const Duration(milliseconds: 1200),
+      const Duration(milliseconds: 1500),
       (_) => _checkAutoLogin(),
     );
   }
@@ -137,6 +157,18 @@ class _CookieLoginWebViewState extends State<CookieLoginWebView> {
   void dispose() {
     _pollTimer?.cancel();
     super.dispose();
+  }
+
+  bool _isReadyUrl() {
+    final u = _currentUrl.toLowerCase();
+    if (widget.isSpotify) {
+      return !u.contains('/login') && !u.contains('/authorize');
+    }
+    // Never auto-close while still on Google sign-in / redirect pages;
+    // wait until WebView lands back on music.youtube.com so LOGIN_INFO & SIDCC are flushed.
+    return u.contains('music.youtube.com') &&
+        !u.contains('accounts.google.com') &&
+        !u.contains('accounts.youtube.com');
   }
 
   String _cleanJsCookieResult(Object? raw) {
@@ -165,24 +197,23 @@ class _CookieLoginWebViewState extends State<CookieLoginWebView> {
 
   Future<void> _checkAutoLogin() async {
     if (_saving || _autoClosed || !mounted) return;
-    // On Android, poll native CookieManager (includes HttpOnly) without running JS every second.
-    // On iOS, fall back to document.cookie.
+    if (!_isReadyUrl()) return;
+
     final header = await _readCookies(allowJsFallback: !Platform.isAndroid);
     if (!CookieService.hasAuthCookieHeader(header, isSpotify: widget.isSpotify)) {
       return;
     }
-    await _saveAndClose(header);
-  }
-
-  Future<void> _saveAndClose(String cookieHeader) async {
-    if (_saving || _autoClosed) return;
+    // Wait briefly so trailing Set-Cookie headers (e.g. SIDCC / __Secure-1PSIDCC) flush.
     _autoClosed = true;
     _pollTimer?.cancel();
     if (mounted) setState(() => _saving = true);
+    await Future.delayed(const Duration(milliseconds: 900));
+    final freshHeader = await _readCookies(allowJsFallback: !Platform.isAndroid);
+    final finalHeader = freshHeader.isNotEmpty ? freshHeader : header;
     try {
       await CookieService.saveWebViewCookies(
         isSpotify: widget.isSpotify,
-        cookieHeader: cookieHeader,
+        cookieHeader: finalHeader,
       );
       if (mounted) Navigator.of(context).pop(true);
     } finally {

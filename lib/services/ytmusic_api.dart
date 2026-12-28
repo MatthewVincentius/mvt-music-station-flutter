@@ -213,11 +213,18 @@ class YtMusicApi {
 
   static Future<List<HomeShelf>> fetchHomeShelves() async {
     const int maxPerShelf = 24;
+    final rawCookies = await CookieService.getYtCookies();
+    final cookieMap = parseCookies(rawCookies);
     final headers = await _buildAuthHeaders();
     final data = await _browseInnerTube(headers, 'FEmusic_home');
     if (headers.containsKey('Authorization') && !_isLoggedInResponse(data)) {
+      String flag(String key) =>
+          (cookieMap[key] ?? '').isNotEmpty ? 'ok' : 'no';
       lastHomeAuthError =
-          'Sesi YouTube Music ditolak Google (logged_in=0). Coba login ulang atau import ulang cookies.txt terbaru.';
+          'Sesi YouTube Music ditolak Google (logged_in=0) '
+          '[SAPISID:${flag("SAPISID")}, 1PSID:${flag("__Secure-1PSID")}, '
+          '3PSID:${flag("__Secure-3PSID")}, LOGIN_INFO:${flag("LOGIN_INFO")}, '
+          'SID:${flag("SID")}, n:${cookieMap.length}].';
     } else {
       lastHomeAuthError = null;
     }
