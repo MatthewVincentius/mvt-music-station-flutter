@@ -125,6 +125,7 @@ jobs:
                   "        if (root == null) return\n"
                   "        if (root is WebView) {\n"
                   "            try {\n"
+                  "                root.onResume()\n"
                   "                root.resumeTimers()\n"
                   "                root.dispatchWindowVisibilityChanged(View.VISIBLE)\n"
                   "            } catch (_: Throwable) {}\n"

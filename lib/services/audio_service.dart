@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Colors;
+import 'package:just_audio/just_audio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../models/track.dart';
@@ -15,6 +16,9 @@ class MvtAudioController extends ChangeNotifier {
   static MvtAudioController? instance;
   static MvtAudioHandler? mediaHandler;
   static final ValueNotifier<bool> webViewReadyNotifier = ValueNotifier<bool>(false);
+
+  final AudioPlayer _player = AudioPlayer();
+  bool _useNative = false;
 
   WebViewController? webViewController;
   bool _iframeReady = false;
@@ -41,6 +45,37 @@ class MvtAudioController extends ChangeNotifier {
   MvtAudioController() {
     instance = this;
     _initAudioSession();
+    _initNativeListeners();
+  }
+
+  void _initNativeListeners() {
+    _player.playerStateStream.listen((st) {
+      if (!_useNative) return;
+      if (st.processingState == ProcessingState.completed) {
+        isPlaying = false;
+        isLoading = false;
+        notifyListeners();
+        playNext();
+        return;
+      }
+      isPlaying = st.playing;
+      isLoading = st.processingState == ProcessingState.loading ||
+          st.processingState == ProcessingState.buffering;
+      if (isPlaying) errorMessage = null;
+      notifyListeners();
+    });
+    _player.positionStream.listen((pos) {
+      if (!_useNative) return;
+      position = pos;
+      notifyListeners();
+    });
+    _player.durationStream.listen((dur) {
+      if (!_useNative) return;
+      if (dur != null && dur > Duration.zero) {
+        duration = dur;
+        notifyListeners();
+      }
+    });
   }
 
   @override
@@ -164,6 +199,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   void _handleJsMessage(String raw) {
+    if (_useNative) return;
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       final type = data['t'] as String?;
@@ -244,7 +280,9 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       isLoading = false;
       position = Duration.zero;
       duration = Duration.zero;
-      if (_iframeReady) {
+      if (_useNative) {
+        await _player.stop();
+      } else if (_iframeReady) {
         await webViewController?.runJavaScript('window.mvtPause();');
       }
       notifyListeners();
@@ -277,7 +315,9 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       position = Duration.zero;
       duration = Duration.zero;
       errorMessage = null;
-      if (_iframeReady) {
+      if (_useNative) {
+        await _player.stop();
+      } else if (_iframeReady) {
         await webViewController?.runJavaScript('window.mvtPause();');
       }
     }
@@ -367,6 +407,9 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
   Future<void> setVolume(double v) async {
     volume = v.clamp(0.0, 1.0);
+    try {
+      await _player.setVolume(volume);
+    } catch (_) {}
     if (_iframeReady && webViewController != null) {
       await webViewController!.runJavaScript('window.mvtVol($volume);');
     }
@@ -422,13 +465,42 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           : track.trackKey.replaceFirst('yt:', '');
       if (vid.isEmpty) throw Exception('Video ID kosong');
 
-      final firstInit = webViewController == null;
-      await _ensureWebViewReady(vid);
-      if (!firstInit) {
-        if (_iframeReady) {
-          await _loadIntoPlayer(vid);
-        } else {
-          _pendingVideoId = vid;
+      // 1) Primary: Native just_audio / ExoPlayer stream (0ms gap on screen-off & Home across all Android phones)
+      bool playedNative = false;
+      try {
+        final resolved = await YtMusicApi.resolveAudioStream(vid);
+        if (resolved.stream != null) {
+          if (_iframeReady) {
+            try {
+              await webViewController?.runJavaScript('window.mvtPause();');
+            } catch (_) {}
+          }
+          _useNative = true;
+          await _player.setAudioSource(
+            AudioSource.uri(resolved.stream!.url, headers: resolved.stream!.headers),
+          );
+          await _player.setVolume(volume);
+          await _player.play();
+          playedNative = true;
+        }
+      } catch (_) {
+        playedNative = false;
+      }
+
+      // 2) Fallback: YouTube IFrame WebView if direct stream could not be resolved
+      if (!playedNative) {
+        _useNative = false;
+        try {
+          await _player.stop();
+        } catch (_) {}
+        final firstInit = webViewController == null;
+        await _ensureWebViewReady(vid);
+        if (!firstInit) {
+          if (_iframeReady) {
+            await _loadIntoPlayer(vid);
+          } else {
+            _pendingVideoId = vid;
+          }
         }
       }
 
@@ -443,6 +515,14 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   Future<void> togglePlay() async {
+    if (_useNative) {
+      if (isPlaying) {
+        await _player.pause();
+      } else {
+        await _player.play();
+      }
+      return;
+    }
     final ctrl = webViewController;
     if (!_iframeReady || ctrl == null) {
       final track = currentTrack;
@@ -459,6 +539,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   Future<void> seek(Duration to) async {
     position = to;
     notifyListeners();
+    if (_useNative) {
+      await _player.seek(to);
+      return;
+    }
     final ctrl = webViewController;
     if (_iframeReady && ctrl != null) {
       final sec = to.inMilliseconds / 1000.0;
@@ -470,7 +554,11 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     if (queue.isEmpty) return;
     if (repeat && currentIndex >= 0) {
       await seek(Duration.zero);
-      await webViewController?.runJavaScript('window.mvtPlay();');
+      if (_useNative) {
+        await _player.play();
+      } else {
+        await webViewController?.runJavaScript('window.mvtPlay();');
+      }
       return;
     }
     if (shuffle && queue.length > 1) {
@@ -509,6 +597,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   @override
   void dispose() {
     if (instance == this) instance = null;
+    _player.dispose();
     webViewReadyNotifier.value = false;
     webViewController = null;
     super.dispose();
