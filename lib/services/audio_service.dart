@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Colors;
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -18,6 +19,7 @@ class MvtAudioController extends ChangeNotifier {
   static MvtAudioHandler? mediaHandler;
   static final ValueNotifier<bool> webViewReadyNotifier = ValueNotifier<bool>(false);
 
+  static const MethodChannel _newPipeChannel = MethodChannel('com.mvt.musicstation/newpipe');
   final AudioPlayer _player = AudioPlayer();
   bool _useNative = false;
   String engineLabel = 'IDLE';
@@ -467,27 +469,53 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           : track.trackKey.replaceFirst('yt:', '');
       if (vid.isEmpty) throw Exception('Video ID kosong');
 
-      // 1) Primary: Native just_audio / ExoPlayer stream (0ms gap on screen-off & Home across all Android phones)
+      // 1) Primary (Android): NewPipeExtractor native stream -> just_audio / ExoPlayer (0ms background gap)
       bool playedNative = false;
-      try {
-        final resolved = await YtMusicApi.resolveAudioStream(vid);
-        if (resolved.stream != null) {
-          if (_iframeReady) {
-            try {
-              await webViewController?.runJavaScript('window.mvtPause();');
-            } catch (_) {}
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final npUrl = await _newPipeChannel
+              .invokeMethod<String>('getAudioUrl', {'videoId': vid})
+              .timeout(const Duration(seconds: 12));
+          if (npUrl != null && npUrl.isNotEmpty) {
+            if (_iframeReady) {
+              try {
+                await webViewController?.runJavaScript('window.mvtPause();');
+              } catch (_) {}
+            }
+            _useNative = true;
+            engineLabel = 'NP';
+            await _player.setAudioSource(AudioSource.uri(Uri.parse(npUrl)));
+            await _player.setVolume(volume);
+            await _player.play();
+            playedNative = true;
           }
-          _useNative = true;
-          engineLabel = 'EXO';
-          await _player.setAudioSource(
-            AudioSource.uri(resolved.stream!.url, headers: resolved.stream!.headers),
-          );
-          await _player.setVolume(volume);
-          await _player.play();
-          playedNative = true;
+        } catch (_) {
+          playedNative = false;
         }
-      } catch (_) {
-        playedNative = false;
+      }
+
+      // 2) Secondary native extractor: InnerTube direct stream -> just_audio
+      if (!playedNative) {
+        try {
+          final resolved = await YtMusicApi.resolveAudioStream(vid);
+          if (resolved.stream != null) {
+            if (_iframeReady) {
+              try {
+                await webViewController?.runJavaScript('window.mvtPause();');
+              } catch (_) {}
+            }
+            _useNative = true;
+            engineLabel = 'EXO';
+            await _player.setAudioSource(
+              AudioSource.uri(resolved.stream!.url, headers: resolved.stream!.headers),
+            );
+            await _player.setVolume(volume);
+            await _player.play();
+            playedNative = true;
+          }
+        } catch (_) {
+          playedNative = false;
+        }
       }
 
       // 2) Secondary native extractor: youtube_explode_dart audio-only stream

@@ -91,10 +91,92 @@ jobs:
                   "import android.webkit.WebView\n"
                   "import androidx.core.app.ActivityCompat\n"
                   "import androidx.core.content.ContextCompat\n"
-                  "import com.ryanheise.audioservice.AudioServiceActivity\n\n"
+                  "import com.ryanheise.audioservice.AudioServiceActivity\n"
+                  "import io.flutter.embedding.engine.FlutterEngine\n"
+                  "import io.flutter.plugin.common.MethodChannel\n"
+                  "import org.schabi.newpipe.extractor.NewPipe\n"
+                  "import org.schabi.newpipe.extractor.ServiceList\n"
+                  "import org.schabi.newpipe.extractor.downloader.Downloader\n"
+                  "import org.schabi.newpipe.extractor.downloader.Request\n"
+                  "import org.schabi.newpipe.extractor.downloader.Response\n"
+                  "import org.schabi.newpipe.extractor.localization.Localization\n"
+                  "import org.schabi.newpipe.extractor.stream.StreamInfo\n"
+                  "import java.io.IOException\n"
+                  "import java.net.HttpURLConnection\n"
+                  "import java.net.URL\n\n"
+                  "class SimpleNewPipeDownloader : Downloader() {\n"
+                  "    private val defaultUa = \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\"\n"
+                  "    @Throws(IOException::class)\n"
+                  "    override fun execute(request: Request): Response {\n"
+                  "        val conn = (URL(request.url()).openConnection() as HttpURLConnection).apply {\n"
+                  "            requestMethod = request.httpMethod()\n"
+                  "            connectTimeout = 15000\n"
+                  "            readTimeout = 15000\n"
+                  "            instanceFollowRedirects = true\n"
+                  "            setRequestProperty(\"User-Agent\", defaultUa)\n"
+                  "            for ((k, values) in request.headers()) {\n"
+                  "                if (values.isNotEmpty()) {\n"
+                  "                    setRequestProperty(k, values.joinToString(\", \"))\n"
+                  "                }\n"
+                  "            }\n"
+                  "            val data = request.dataToSend()\n"
+                  "            if (data != null && data.isNotEmpty()) {\n"
+                  "                doOutput = true\n"
+                  "                outputStream.use { it.write(data) }\n"
+                  "            }\n"
+                  "        }\n"
+                  "        val code = conn.responseCode\n"
+                  "        val stream = if (code in 200..399) conn.inputStream else conn.errorStream\n"
+                  "        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: \"\"\n"
+                  "        val headers = HashMap<String, List<String>>()\n"
+                  "        for ((k, v) in conn.headerFields) {\n"
+                  "            if (k != null && v != null) headers[k] = v\n"
+                  "        }\n"
+                  "        val finalUrl = conn.url?.toString() ?: request.url()\n"
+                  "        return Response(code, conn.responseMessage ?: \"\", headers, body, finalUrl)\n"
+                  "    }\n"
+                  "}\n\n"
                   "class MainActivity : AudioServiceActivity() {\n"
                   "    private var wakeLock: PowerManager.WakeLock? = null\n"
-                  "    private val bgHandler = Handler(Looper.getMainLooper())\n\n"
+                  "    private val bgHandler = Handler(Looper.getMainLooper())\n"
+                  "    private var newPipeReady = false\n\n"
+                  "    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n"
+                  "        super.configureFlutterEngine(flutterEngine)\n"
+                  "        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, \"com.mvt.musicstation/newpipe\")\n"
+                  "            .setMethodCallHandler { call, result ->\n"
+                  "                if (call.method == \"getAudioUrl\") {\n"
+                  "                    val videoId = call.argument<String>(\"videoId\")?.trim() ?: \"\"\n"
+                  "                    if (videoId.isEmpty()) {\n"
+                  "                        result.success(null)\n"
+                  "                        return@setMethodCallHandler\n"
+                  "                    }\n"
+                  "                    Thread {\n"
+                  "                        try {\n"
+                  "                            synchronized(this) {\n"
+                  "                                if (!newPipeReady) {\n"
+                  "                                    NewPipe.init(SimpleNewPipeDownloader(), Localization(\"id\", \"ID\"))\n"
+                  "                                    newPipeReady = true\n"
+                  "                                }\n"
+                  "                            }\n"
+                  "                            val url = \"https://www.youtube.com/watch?v=$videoId\"\n"
+                  "                            val info = StreamInfo.getInfo(ServiceList.YouTube, url)\n"
+                  "                            val streams = info.audioStreams\n"
+                  "                            val m4a = streams.filter { s ->\n"
+                  "                                val mime = (s.format?.mimeType ?: \"\").lowercase()\n"
+                  "                                mime.contains(\"mp4\") || mime.contains(\"m4a\")\n"
+                  "                            }.maxByOrNull { it.averageBitrate }\n"
+                  "                            val best = m4a ?: streams.maxByOrNull { it.averageBitrate }\n"
+                  "                            val out = best?.content\n"
+                  "                            bgHandler.post { result.success(if (out.isNullOrEmpty()) null else out) }\n"
+                  "                        } catch (_: Throwable) {\n"
+                  "                            bgHandler.post { result.success(null) }\n"
+                  "                        }\n"
+                  "                    }.start()\n"
+                  "                } else {\n"
+                  "                    result.notImplemented()\n"
+                  "                }\n"
+                  "            }\n"
+                  "    }\n\n"
                   "    override fun onCreate(savedInstanceState: Bundle?) {\n"
                   "        super.onCreate(savedInstanceState)\n"
                   "        if (Build.VERSION.SDK_INT >= 33) {\n"
@@ -175,7 +257,37 @@ jobs:
                   "}\n"
               )
               kt.write_text(new_kt, encoding="utf-8")
-              print("Patched MainActivity.kt -> AudioServiceActivity + WakeLock + WebView keep-alive:", kt)
+              print("Patched MainActivity.kt -> AudioServiceActivity + NewPipeExtractor + WakeLock:", kt)
+          root_gradle = pathlib.Path("android/build.gradle.kts")
+          if root_gradle.exists():
+              rg = root_gradle.read_text(encoding="utf-8")
+              if "jitpack.io" not in rg:
+                  rg = rg.replace("mavenCentral()", "mavenCentral()\n        maven { url = uri(\"https://jitpack.io\") }")
+                  root_gradle.write_text(rg, encoding="utf-8")
+                  print("Added JitPack to android/build.gradle.kts")
+          app_gradle = pathlib.Path("android/app/build.gradle.kts")
+          if app_gradle.exists():
+              ag = app_gradle.read_text(encoding="utf-8")
+              if "isCoreLibraryDesugaringEnabled" not in ag:
+                  ag = ag.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+              if "NewPipeExtractor" not in ag:
+                  deps_block = (
+                      "\ndependencies {\n"
+                      "    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs_nio:2.1.5\")\n"
+                      "    implementation(\"com.github.teamnewpipe:NewPipeExtractor:v0.27.2\")\n"
+                      "}\n"
+                  )
+                  ag = ag + deps_block
+              app_gradle.write_text(ag, encoding="utf-8")
+              print("Patched android/app/build.gradle.kts for NewPipeExtractor v0.27.2 + desugaring")
+          pg = pathlib.Path("android/app/proguard-rules.pro")
+          pg_rules = (
+              "-keep class org.mozilla.javascript.** { *; }\n"
+              "-keep class org.mozilla.classfile.ClassFileWriter\n"
+              "-dontwarn org.mozilla.javascript.tools.**\n"
+          )
+          pg.write_text(pg_rules, encoding="utf-8")
+          print("Wrote android/app/proguard-rules.pro")
           PY
 
       - name: Skip buggy Android lint vital check
