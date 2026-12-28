@@ -9,6 +9,7 @@ class SettingsScreen extends StatefulWidget {
   final String lang;
   final ValueChanged<String> onThemeChanged;
   final ValueChanged<String> onLanguageChanged;
+  final VoidCallback? onCookiesChanged;
 
   const SettingsScreen({
     super.key,
@@ -16,6 +17,7 @@ class SettingsScreen extends StatefulWidget {
     required this.lang,
     required this.onThemeChanged,
     required this.onLanguageChanged,
+    this.onCookiesChanged,
   });
 
   @override
@@ -62,6 +64,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (ok == true) {
       await _refreshCookieStatus();
+      widget.onCookiesChanged?.call();
     }
   }
 
@@ -69,6 +72,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final name = await CookieService.importCookiesFile(isSpotify: isSpotify);
     if (name != null) {
       await _refreshCookieStatus();
+      widget.onCookiesChanged?.call();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('${tr('Imported', 'Imported')}: $name')),
@@ -194,6 +198,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onPressed: () async {
                     await CookieService.clearCookies(isSpotify: isSpotify);
                     await _refreshCookieStatus();
+                    widget.onCookiesChanged?.call();
                   },
                   child: Text(tr('Hapus', 'Clear')),
                 ),
@@ -421,7 +426,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 20),
         Center(
           child: Text(
-            'MVT Music Station Mobile v1.8.0\nMade by Matthew Vincentius',
+            'MVT Music Station Mobile v1.8.1\nMade by Matthew Vincentius',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.white54),
           ),

@@ -1229,6 +1229,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                           lang: _lang,
                           onThemeChanged: _setTheme,
                           onLanguageChanged: _setLang,
+                          onCookiesChanged: _loadHomeShelves,
                         ),
                       ],
                     ),
