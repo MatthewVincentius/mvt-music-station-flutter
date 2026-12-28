@@ -907,35 +907,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            Text(tr('SEDANG DIPUTAR', 'NOW PLAYING'), style: const TextStyle(fontSize: 12, color: Colors.white60)),
-            const Spacer(),
-            if (_audio.engineLabel != 'IDLE')
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: _audio.engineLabel == 'WEB'
-                      ? Colors.amber.withOpacity(0.18)
-                      : _palette.softPrimary,
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(
-                    color: _audio.engineLabel == 'WEB' ? Colors.amber : _palette.c1,
-                    width: 0.8,
-                  ),
-                ),
-                child: Text(
-                  _audio.engineLabel,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: _audio.engineLabel == 'WEB' ? Colors.amber : _palette.c3,
-                    letterSpacing: 0.6,
-                  ),
-                ),
-              ),
-          ],
-        ),
+        Text(tr('SEDANG DIPUTAR', 'NOW PLAYING'), style: const TextStyle(fontSize: 12, color: Colors.white60)),
         const SizedBox(height: 10),
         GradientVisualizer(
           palette: _palette,

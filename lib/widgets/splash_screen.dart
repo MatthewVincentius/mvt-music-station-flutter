@@ -148,7 +148,7 @@ class _MvtSplashScreenState extends State<MvtSplashScreen>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'v1.7.6 Mobile',
+                        'v1.7.7 Mobile',
                         style: TextStyle(
                           fontSize: 10,
                           color: p.c3.withOpacity(0.75),
