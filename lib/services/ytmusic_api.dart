@@ -26,9 +26,12 @@ class StreamResolveResult {
 
 class YtMusicApi {
   static const String _origin = 'https://music.youtube.com';
-  static const String _clientVersion = '1.20260115.01.00';
+  static const String _clientVersion = '1.20261213.16.00';
   static const String _webUa =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+
+  /// Populated when cookies are present but YouTube Music responds with logged_in=0.
+  static String? lastHomeAuthError;
 
   static Map<String, String> parseCookies(String raw) {
     final map = <String, String>{};
@@ -45,9 +48,17 @@ class YtMusicApi {
         }
         final parts = t.split('\t');
         if (parts.length >= 7) {
+          final domain = parts[0].toLowerCase();
+          if (!domain.contains('youtube.com') && !domain.contains('google.com')) {
+            continue;
+          }
           final name = parts[5].trim();
           final val = parts[6].trim();
-          if (name.isNotEmpty) map[name] = val;
+          if (name.isNotEmpty) {
+            if (domain.contains('youtube.com') || !map.containsKey(name)) {
+              map[name] = val;
+            }
+          }
         }
       } else {
         for (final pair in t.split(';')) {
@@ -76,11 +87,26 @@ class YtMusicApi {
     };
     if (cookies.isNotEmpty) {
       headers['Cookie'] = cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
-      final sapisid = cookies['SAPISID'] ?? cookies['__Secure-3PAPISID'] ?? cookies['__Secure-1PAPISID'];
-      if (sapisid != null && sapisid.isNotEmpty) {
-        final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-        final hash = sha1.convert(utf8.encode('$ts $sapisid $_origin')).toString();
-        headers['Authorization'] = 'SAPISIDHASH ${ts}_$hash';
+      final sapisid = cookies['SAPISID'];
+      final p1 = cookies['__Secure-1PAPISID'] ?? sapisid;
+      final p3 = cookies['__Secure-3PAPISID'] ?? sapisid;
+      final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final authParts = <String>[];
+      final primary = sapisid ?? p3 ?? p1;
+      if (primary != null && primary.isNotEmpty) {
+        final h = sha1.convert(utf8.encode('$ts $primary $_origin')).toString();
+        authParts.add('SAPISIDHASH ${ts}_$h');
+      }
+      if (p1 != null && p1.isNotEmpty) {
+        final h1 = sha1.convert(utf8.encode('$ts $p1 $_origin')).toString();
+        authParts.add('SAPISID1PHASH ${ts}_$h1');
+      }
+      if (p3 != null && p3.isNotEmpty) {
+        final h3 = sha1.convert(utf8.encode('$ts $p3 $_origin')).toString();
+        authParts.add('SAPISID3PHASH ${ts}_$h3');
+      }
+      if (authParts.isNotEmpty) {
+        headers['Authorization'] = authParts.join(' ');
         headers['X-Origin'] = _origin;
         headers['X-Goog-AuthUser'] = '0';
       }
@@ -102,11 +128,13 @@ class YtMusicApi {
       final params = data['responseContext']?['serviceTrackingParams'];
       if (params is List) {
         for (final service in params) {
-          final pList = service is Map ? service['params'] : null;
-          if (pList is List) {
-            for (final p in pList) {
-              if (p is Map && p['key'] == 'logged_in') {
-                return p['value']?.toString() == '1';
+          if (service is Map && service['service'] == 'GFEEDBACK') {
+            final pList = service['params'];
+            if (pList is List) {
+              for (final p in pList) {
+                if (p is Map && p['key'] == 'logged_in') {
+                  return p['value']?.toString() == '1';
+                }
               }
             }
           }
@@ -187,6 +215,12 @@ class YtMusicApi {
     const int maxPerShelf = 24;
     final headers = await _buildAuthHeaders();
     final data = await _browseInnerTube(headers, 'FEmusic_home');
+    if (headers.containsKey('Authorization') && !_isLoggedInResponse(data)) {
+      lastHomeAuthError =
+          'Sesi YouTube Music ditolak Google (logged_in=0). Coba login ulang atau import ulang cookies.txt terbaru.';
+    } else {
+      lastHomeAuthError = null;
+    }
 
     final shelves = <HomeShelf>[];
     final moreBrowseIds = <String, String>{};

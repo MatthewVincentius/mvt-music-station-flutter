@@ -131,6 +131,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
           setState(() {
             _expandedShelves.clear();
             _shelves = shelves;
+            _feedError = YtMusicApi.lastHomeAuthError;
           });
         }
       }
