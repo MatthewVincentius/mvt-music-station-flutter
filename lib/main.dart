@@ -63,6 +63,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
 
   List<TrackItem> _searchResults = [];
   List<HomeShelf> _shelves = [];
+  final Set<int> _expandedShelves = <int>{};
   bool _searching = false;
   bool _loadingRecs = false;
   String? _feedError;
@@ -117,15 +118,21 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         final moodTracks = await _audio.searchYouTube('$_selectedMood music');
         if (mounted) {
           setState(() {
+            _expandedShelves.clear();
             _shelves = [
-              HomeShelf('$_selectedMood mixes', moodTracks),
+              HomeShelf('$_selectedMood mixes', moodTracks, isCompact: true),
               HomeShelf('Music videos for you', moodTracks.reversed.toList()),
             ];
           });
         }
       } else {
-        final shelves = await _audio.loadHomeShelves(history: _history);
-        if (mounted) setState(() => _shelves = shelves);
+        final shelves = await _audio.loadHomeShelves(history: _history, likes: _likes);
+        if (mounted) {
+          setState(() {
+            _expandedShelves.clear();
+            _shelves = shelves;
+          });
+        }
       }
     } catch (e) {
       if (mounted) setState(() => _feedError = e.toString());
@@ -343,7 +350,9 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
-  Widget _shelfHeader(BuildContext ctx, String title, List<TrackItem> tracks) {
+  Widget _shelfHeader(BuildContext ctx, int shelfIdx, String title, List<TrackItem> tracks) {
+    final canExpand = tracks.length > 6;
+    final expanded = _expandedShelves.contains(shelfIdx);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
       child: Row(
@@ -356,6 +365,38 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
             ),
           ),
+          if (canExpand) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(99),
+              onTap: () {
+                setState(() {
+                  if (expanded) {
+                    _expandedShelves.remove(shelfIdx);
+                  } else {
+                    _expandedShelves.add(shelfIdx);
+                  }
+                });
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(99),
+                  color: expanded ? _palette.softPrimary : Colors.white.withOpacity(0.06),
+                  border: Border.all(color: expanded ? _palette.c1 : Colors.white24),
+                ),
+                child: Text(
+                  expanded
+                      ? tr('Lebih sedikit ▴', 'Show less ▴')
+                      : tr('Selengkapnya ▾', 'Show more ▾'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: expanded ? _palette.c1 : Colors.white70,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
           InkWell(
             borderRadius: BorderRadius.circular(99),
             onTap: tracks.isNotEmpty
@@ -378,13 +419,14 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 
-  Widget _buildListShelf(BuildContext ctx, HomeShelf shelf) {
-    final items = shelf.tracks;
+  Widget _buildListShelf(BuildContext ctx, int shelfIdx, HomeShelf shelf) {
+    final expanded = _expandedShelves.contains(shelfIdx);
+    final items = expanded ? shelf.tracks : shelf.tracks.take(6).toList();
     final colCount = (items.length / 4).ceil();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _shelfHeader(ctx, shelf.title, items),
+        _shelfHeader(ctx, shelfIdx, shelf.title, shelf.tracks),
         SizedBox(
           height: 256,
           child: ListView.builder(
@@ -496,12 +538,13 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 
-  Widget _buildSpeedDialShelf(BuildContext ctx, HomeShelf shelf) {
-    final items = shelf.tracks.take(6).toList();
+  Widget _buildSpeedDialShelf(BuildContext ctx, int shelfIdx, HomeShelf shelf) {
+    final expanded = _expandedShelves.contains(shelfIdx);
+    final items = expanded ? shelf.tracks : shelf.tracks.take(6).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _shelfHeader(ctx, shelf.title, shelf.tracks),
+        _shelfHeader(ctx, shelfIdx, shelf.title, shelf.tracks),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: GridView.builder(
@@ -570,12 +613,13 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 
-  Widget _buildBannerShelf(BuildContext ctx, HomeShelf shelf) {
-    final items = shelf.tracks;
+  Widget _buildBannerShelf(BuildContext ctx, int shelfIdx, HomeShelf shelf) {
+    final expanded = _expandedShelves.contains(shelfIdx);
+    final items = expanded ? shelf.tracks : shelf.tracks.take(6).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _shelfHeader(ctx, shelf.title, items),
+        _shelfHeader(ctx, shelfIdx, shelf.title, shelf.tracks),
         SizedBox(
           height: 222,
           child: ListView.builder(
@@ -818,12 +862,12 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
             ..._searchResults.map((t) => _trackTile(ctx, t, [t], inQueue: true)),
           ] else if (_shelves.isNotEmpty) ...[
             for (var i = 0; i < _shelves.length; i++)
-              if (i % 3 == 0)
-                _buildListShelf(ctx, _shelves[i])
+              if (_shelves[i].isCompact || i % 3 == 0)
+                _buildListShelf(ctx, i, _shelves[i])
               else if (i % 3 == 1)
-                _buildSpeedDialShelf(ctx, _shelves[i])
+                _buildSpeedDialShelf(ctx, i, _shelves[i])
               else
-                _buildBannerShelf(ctx, _shelves[i]),
+                _buildBannerShelf(ctx, i, _shelves[i]),
           ] else if (!busy)
             Padding(
               padding: const EdgeInsets.all(24),

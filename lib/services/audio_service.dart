@@ -12,6 +12,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt_ex;
 import '../models/track.dart';
 import 'db_service.dart';
 import 'media_handler.dart';
+import 'spotify_service.dart';
 import 'ytmusic_api.dart';
 
 class MvtAudioController extends ChangeNotifier {
@@ -36,6 +37,8 @@ class MvtAudioController extends ChangeNotifier {
   bool shuffle = false;
   bool repeat = false;
   bool autoplay = true;
+  bool historySyncEnabled = true;
+  String _reportedTrackKey = '';
   double volume = 1.0;
   String? errorMessage;
 
@@ -50,6 +53,34 @@ class MvtAudioController extends ChangeNotifier {
     instance = this;
     _initAudioSession();
     _initNativeListeners();
+    _loadHistorySyncPref();
+  }
+
+  Future<void> _loadHistorySyncPref() async {
+    final v = await DbService.getSetting('YTM_HISTORY_SYNC', '1');
+    historySyncEnabled = v != '0';
+  }
+
+  Future<void> setHistorySyncEnabled(bool enabled) async {
+    historySyncEnabled = enabled;
+    await DbService.setSetting('YTM_HISTORY_SYNC', enabled ? '1' : '0');
+    notifyListeners();
+  }
+
+  void _maybeReportHistory(TrackItem? track, Duration pos, Duration dur) {
+    if (!historySyncEnabled || track == null) return;
+    if (pos.inSeconds < 15) return;
+    if (_reportedTrackKey == track.trackKey) return;
+    final vid = track.youtubeId.isNotEmpty
+        ? track.youtubeId
+        : (track.source == 'youtube' ? track.trackKey.replaceFirst('yt:', '') : '');
+    if (vid.isEmpty) return;
+    _reportedTrackKey = track.trackKey;
+    unawaited(YtMusicApi.reportPlaybackHistory(
+      vid,
+      playedSec: pos.inMilliseconds / 1000.0,
+      durationSec: dur.inMilliseconds > 0 ? dur.inMilliseconds / 1000.0 : pos.inMilliseconds / 1000.0,
+    ));
   }
 
   void _initNativeListeners() {
@@ -71,6 +102,7 @@ class MvtAudioController extends ChangeNotifier {
     _player.positionStream.listen((pos) {
       if (!_useNative) return;
       position = pos;
+      _maybeReportHistory(currentTrack, position, duration);
       notifyListeners();
     });
     _player.durationStream.listen((dur) {
@@ -238,6 +270,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         if (d > 0) {
           duration = Duration(milliseconds: (d * 1000).round());
         }
+        _maybeReportHistory(currentTrack, position, duration);
         notifyListeners();
       } else if (type == 'error') {
         final code = data['code']?.toString() ?? 'unknown';
@@ -424,19 +457,130 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     return await YtMusicApi.searchMusic(query);
   }
 
-  Future<List<HomeShelf>> loadHomeShelves({List<TrackItem>? history}) async {
-    try {
-      final shelves = await YtMusicApi.fetchHomeShelves();
-      if (shelves.isNotEmpty) return shelves;
-    } catch (_) {}
+  Future<List<HomeShelf>> loadHomeShelves({
+    List<TrackItem>? history,
+    List<TrackItem>? likes,
+  }) async {
+    // 1. Gather local taste artists (most recent history + liked songs)
+    final tasteArtists = <String>[];
+    final seenArtists = <String>{};
+    void addTaste(String raw) {
+      final clean = _cleanArtist(raw.split('•').first.trim());
+      if (clean.length < 2) return;
+      final low = clean.toLowerCase();
+      if (low == 'youtube' || low == 'youtube music' || low == 'spotify' || low == 'spotify artist') return;
+      if (seenArtists.add(low)) tasteArtists.add(clean);
+    }
 
+    if (history != null) {
+      for (final t in history.take(25)) {
+        addTaste(t.artist);
+      }
+    }
+    if (likes != null) {
+      for (final t in likes.take(20)) {
+        addTaste(t.artist);
+      }
+    }
+
+    // 2. Fetch YT Music Home shelves + Spotify token/taste in parallel
+    List<HomeShelf> ytShelves = [];
+    String? spToken;
+    await Future.wait([
+      () async {
+        try {
+          ytShelves = await YtMusicApi.fetchHomeShelves();
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          spToken = await SpotifyService.getWebAccessToken();
+          if (spToken != null && spToken!.isNotEmpty) {
+            final spArtists = await SpotifyService.fetchUserTasteArtists(spToken!);
+            for (final a in spArtists) {
+              addTaste(a);
+            }
+          }
+        } catch (_) {}
+      }(),
+    ]);
+
+    // 3. Also pull taste artists from YT Music home shelves if local/Spotify history is still sparse
+    if (tasteArtists.length < 3) {
+      for (final s in ytShelves) {
+        for (final t in s.tracks.take(4)) {
+          addTaste(t.artist);
+          if (tasteArtists.length >= 6) break;
+        }
+        if (tasteArtists.length >= 6) break;
+      }
+    }
+
+    // 4. Fetch related New Releases from Spotify & YT Music in parallel
+    List<TrackItem> spReleases = [];
+    List<TrackItem> ytReleases = [];
+    await Future.wait([
+      () async {
+        if (spToken != null && spToken!.isNotEmpty) {
+          try {
+            spReleases = await SpotifyService.fetchRelatedNewReleases(
+              token: spToken!,
+              tasteArtists: tasteArtists,
+              limit: 16,
+            );
+          } catch (_) {}
+        }
+      }(),
+      () async {
+        if (tasteArtists.isNotEmpty) {
+          try {
+            ytReleases = await YtMusicApi.fetchRelatedNewReleases(tasteArtists);
+          } catch (_) {}
+        }
+      }(),
+    ]);
+
+    final combinedReleases = <TrackItem>[];
+    final seenRel = <String>{};
+    void addRel(TrackItem t) {
+      final norm = '${t.title.toLowerCase().trim()}|${t.artist.split('•').first.toLowerCase().trim()}';
+      if (seenRel.add(norm)) combinedReleases.add(t);
+    }
+
+    // Interleave Spotify & YT Music matched new releases for variety
+    final maxLen = max(spReleases.length, ytReleases.length);
+    for (var i = 0; i < maxLen && combinedReleases.length < 24; i++) {
+      if (i < spReleases.length) addRel(spReleases[i]);
+      if (i < ytReleases.length && combinedReleases.length < 24) addRel(ytReleases[i]);
+    }
+
+    if (ytShelves.isNotEmpty) {
+      final out = List<HomeShelf>.of(ytShelves);
+      if (combinedReleases.isNotEmpty) {
+        final insertAt = out.length.clamp(0, 1);
+        out.insert(
+          insertAt,
+          HomeShelf(
+            'Rilisan Terbaru untuk Anda',
+            combinedReleases,
+            isCompact: true,
+          ),
+        );
+      }
+      return out;
+    }
+
+    // Fallback when YT Music Home is empty/unreachable
     final out = <HomeShelf>[];
+    if (combinedReleases.isNotEmpty) {
+      out.add(HomeShelf('Rilisan Terbaru untuk Anda', combinedReleases, isCompact: true));
+    }
     final mixes = await YtMusicApi.searchMusic(
-      (history != null && history.isNotEmpty)
-          ? '${_cleanArtist(history.first.artist)} music'
+      tasteArtists.isNotEmpty
+          ? '${tasteArtists.first} music'
           : 'top music hits indonesia 2026',
     );
-    if (mixes.isNotEmpty) out.add(HomeShelf('Song mixes', mixes));
+    if (mixes.isNotEmpty) out.add(HomeShelf('Mix lagu', mixes, isCompact: true));
     final jpop = await YtMusicApi.searchMusic('j-pop anime hits music video');
     if (jpop.isNotEmpty) out.add(HomeShelf('Music videos for you', jpop));
     return out;
@@ -464,9 +608,30 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     notifyListeners();
 
     try {
-      final vid = track.youtubeId.isNotEmpty
+      var vid = track.youtubeId.isNotEmpty
           ? track.youtubeId
-          : track.trackKey.replaceFirst('yt:', '');
+          : (track.source == 'youtube' ? track.trackKey.replaceFirst('yt:', '') : '');
+      if (vid.isEmpty && track.source == 'spotify') {
+        final cleanArtist = track.artist.split('•').first.trim();
+        final hits = await YtMusicApi.searchMusic('$cleanArtist ${track.title}');
+        if (hits.isNotEmpty && hits.first.youtubeId.isNotEmpty) {
+          vid = hits.first.youtubeId;
+          final resolvedTrack = TrackItem(
+            trackKey: track.trackKey,
+            source: track.source,
+            youtubeId: vid,
+            spotifyId: track.spotifyId,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            durationSec: track.durationSec > 0 ? track.durationSec : hits.first.durationSec,
+            thumbnail: track.thumbnail.isNotEmpty ? track.thumbnail : hits.first.thumbnail,
+          );
+          if (currentIndex >= 0 && currentIndex < queue.length) {
+            queue[currentIndex] = resolvedTrack;
+          }
+        }
+      }
       if (vid.isEmpty) throw Exception('Video ID kosong');
 
       // 1) Primary (Android): NewPipeExtractor native stream -> just_audio / ExoPlayer (0ms background gap)

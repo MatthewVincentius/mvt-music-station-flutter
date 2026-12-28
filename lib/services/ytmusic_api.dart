@@ -8,7 +8,8 @@ import 'cookie_service.dart';
 class HomeShelf {
   final String title;
   final List<TrackItem> tracks;
-  const HomeShelf(this.title, this.tracks);
+  final bool isCompact;
+  const HomeShelf(this.title, this.tracks, {this.isCompact = false});
 }
 
 class ResolvedStream {
@@ -25,6 +26,7 @@ class StreamResolveResult {
 
 class YtMusicApi {
   static const String _origin = 'https://music.youtube.com';
+  static const String _clientVersion = '1.20260115.01.00';
   static const String _webUa =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -33,10 +35,14 @@ class YtMusicApi {
     if (raw.trim().isEmpty) return map;
     final lines = raw.split(RegExp(r'\r?\n'));
     for (final line in lines) {
-      final t = line.trim();
+      var t = line.trim();
       if (t.isEmpty) continue;
       if (t.contains('\t')) {
-        if (t.startsWith('#') && !t.startsWith('#HttpOnly_')) continue;
+        if (t.startsWith('#HttpOnly_')) {
+          t = t.substring('#HttpOnly_'.length).trim();
+        } else if (t.startsWith('#')) {
+          continue;
+        }
         final parts = t.split('\t');
         if (parts.length >= 7) {
           final name = parts[5].trim();
@@ -66,7 +72,7 @@ class YtMusicApi {
       'Origin': _origin,
       'Referer': '$_origin/',
       'X-YouTube-Client-Name': '67',
-      'X-YouTube-Client-Version': '1.20260115.01.00',
+      'X-YouTube-Client-Version': _clientVersion,
     };
     if (cookies.isNotEmpty) {
       headers['Cookie'] = cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
@@ -76,6 +82,7 @@ class YtMusicApi {
         final hash = sha1.convert(utf8.encode('$ts $sapisid $_origin')).toString();
         headers['Authorization'] = 'SAPISIDHASH ${ts}_$hash';
         headers['X-Origin'] = _origin;
+        headers['X-Goog-AuthUser'] = '0';
       }
     }
     return headers;
@@ -84,60 +91,346 @@ class YtMusicApi {
   static Map<String, dynamic> _webRemixContext() => {
         'client': {
           'clientName': 'WEB_REMIX',
-          'clientVersion': '1.20260115.01.00',
+          'clientVersion': _clientVersion,
           'hl': 'id',
           'gl': 'ID',
         },
       };
 
-  static Future<List<HomeShelf>> fetchHomeShelves() async {
-    final headers = await _buildAuthHeaders();
-    final res = await http.post(
-      Uri.parse('$_origin/youtubei/v1/browse?prettyPrint=false'),
-      headers: headers,
-      body: jsonEncode({
-        'context': _webRemixContext(),
-        'browseId': 'FEmusic_home',
-      }),
-    );
-    if (res.statusCode != 200) {
-      throw Exception('YTMusic home HTTP ${res.statusCode}');
+  static bool _isLoggedInResponse(dynamic data) {
+    try {
+      final params = data['responseContext']?['serviceTrackingParams'];
+      if (params is List) {
+        for (final service in params) {
+          final pList = service is Map ? service['params'] : null;
+          if (pList is List) {
+            for (final p in pList) {
+              if (p is Map && p['key'] == 'logged_in') {
+                return p['value']?.toString() == '1';
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  static String? _extractNextContinuation(dynamic conts) {
+    if (conts is! List) return null;
+    for (final c in conts) {
+      final tok = c is Map ? c['nextContinuationData']?['continuation']?.toString() : null;
+      if (tok != null && tok.isNotEmpty) return tok;
     }
-    final data = jsonDecode(res.body);
+    return null;
+  }
+
+  static Future<dynamic> _browseInnerTube(Map<String, String> headers, String browseId) async {
+    final res = await http
+        .post(
+          Uri.parse('$_origin/youtubei/v1/browse?prettyPrint=false'),
+          headers: headers,
+          body: jsonEncode({
+            'context': _webRemixContext(),
+            'browseId': browseId,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) {
+      throw Exception('YTMusic browse HTTP ${res.statusCode}');
+    }
+    return jsonDecode(res.body);
+  }
+
+  static Future<dynamic> _browseContinuation(Map<String, String> headers, String token) async {
+    final res = await http
+        .post(
+          Uri.parse('$_origin/youtubei/v1/browse?prettyPrint=false&ctoken=${Uri.encodeQueryComponent(token)}&continuation=${Uri.encodeQueryComponent(token)}'),
+          headers: headers,
+          body: jsonEncode({
+            'context': _webRemixContext(),
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) {
+      throw Exception('YTMusic continuation HTTP ${res.statusCode}');
+    }
+    return jsonDecode(res.body);
+  }
+
+  static bool _isCompactTitle(String title) {
+    final key = title.trim().toLowerCase();
+    return key.contains('mix lagu') ||
+        key.contains('song mix') ||
+        key.contains('pilihan cepat') ||
+        key.contains('quick picks') ||
+        key.contains('cover dan remix') ||
+        key.contains('covers and remixes');
+  }
+
+  static void _mergeUniqueTracks(List<TrackItem> target, List<TrackItem> extras, int maxCount) {
+    final seen = target.map((t) => t.youtubeId.isNotEmpty ? t.youtubeId : t.trackKey).toSet();
+    for (final t in extras) {
+      if (target.length >= maxCount) break;
+      final key = t.youtubeId.isNotEmpty ? t.youtubeId : t.trackKey;
+      if (key.isNotEmpty && seen.add(key)) {
+        target.add(t);
+      }
+    }
+  }
+
+  static Future<List<HomeShelf>> fetchHomeShelves() async {
+    const int maxPerShelf = 24;
+    final headers = await _buildAuthHeaders();
+    final data = await _browseInnerTube(headers, 'FEmusic_home');
+
     final shelves = <HomeShelf>[];
-    _collectShelves(data, shelves);
+    final moreBrowseIds = <String, String>{};
+    _collectShelves(data, shelves, moreBrowseIds);
+
+    // 1. Follow max 1 continuation page for richer FYP while staying fast
+    try {
+      final tabs = data['contents']?['singleColumnBrowseResultsRenderer']?['tabs'];
+      final sl = (tabs is List && tabs.isNotEmpty)
+          ? tabs.first['tabRenderer']?['content']?['sectionListRenderer']
+          : null;
+      final contToken = _extractNextContinuation(sl?['continuations']);
+      if (contToken != null) {
+        final contData = await _browseContinuation(headers, contToken);
+        final contSl = contData['continuationContents']?['sectionListContinuation'];
+        if (contSl != null) {
+          _collectShelves(contSl, shelves, moreBrowseIds);
+        }
+      }
+    } catch (_) {}
+
     if (shelves.isEmpty) {
       final flat = <TrackItem>[];
       _collectTracks(data, <String>{}, flat);
       if (flat.isNotEmpty) {
         shelves.add(HomeShelf('Rekomendasi untuk Anda', flat));
       }
+      return shelves;
     }
-    return shelves;
+
+    // 2. Parallel enrichment for first 6 shelves (parity with desktop v3.10.19)
+    final mutableTracks = shelves.map((s) => List<TrackItem>.of(s.tracks)).toList();
+    final enrichTasks = <Future<void>>[];
+
+    for (var i = 0; i < shelves.length && i < 6; i++) {
+      if (mutableTracks[i].length >= maxPerShelf) continue;
+      final key = shelves[i].title.trim().toLowerCase();
+      final moreBid = moreBrowseIds[key];
+      final seedVid = mutableTracks[i]
+          .map((t) => t.youtubeId)
+          .firstWhere((id) => id.isNotEmpty, orElse: () => '');
+      final needRadio = mutableTracks[i].length < 18 && seedVid.isNotEmpty;
+      if (moreBid == null && !needRadio) continue;
+
+      final idx = i;
+      enrichTasks.add(() async {
+        final extras = <TrackItem>[];
+        if (moreBid != null && moreBid.isNotEmpty) {
+          try {
+            final moreData = await _browseInnerTube(headers, moreBid);
+            _collectTracks(moreData, <String>{}, extras);
+          } catch (_) {}
+        }
+        if (extras.length < 8 && needRadio) {
+          try {
+            final radio = await fetchRadioTracks(seedVid);
+            extras.addAll(radio);
+          } catch (_) {}
+        }
+        _mergeUniqueTracks(mutableTracks[idx], extras, maxPerShelf);
+      }());
+    }
+    if (enrichTasks.isNotEmpty) {
+      await Future.wait(enrichTasks);
+    }
+
+    final enriched = <HomeShelf>[
+      for (var i = 0; i < shelves.length; i++)
+        HomeShelf(
+          shelves[i].title,
+          mutableTracks[i],
+          isCompact: shelves[i].isCompact || _isCompactTitle(shelves[i].title),
+        ),
+    ];
+
+    // 3. Guarantee at least one compact "Mix lagu" shelf (parity with desktop v3.10.18)
+    if (!enriched.any((s) => s.isCompact)) {
+      String seedVid = '';
+      for (final s in enriched) {
+        for (final t in s.tracks) {
+          if (t.youtubeId.isNotEmpty) {
+            seedVid = t.youtubeId;
+            break;
+          }
+        }
+        if (seedVid.isNotEmpty) break;
+      }
+      if (seedVid.isNotEmpty) {
+        try {
+          final radio = await fetchRadioTracks(seedVid);
+          if (radio.length > 6) {
+            final insertAt = enriched.length.clamp(0, 1);
+            enriched.insert(
+              insertAt,
+              HomeShelf('Mix lagu', radio.take(maxPerShelf).toList(), isCompact: true),
+            );
+          }
+        } catch (_) {}
+      }
+    }
+
+    return enriched;
   }
 
-  static void _collectShelves(dynamic node, List<HomeShelf> out) {
-    if (out.length >= 10 || node == null) return;
+  static void _collectShelves(
+    dynamic node,
+    List<HomeShelf> out,
+    Map<String, String> moreBrowseIds,
+  ) {
+    if (out.length >= 12 || node == null) return;
     if (node is Map) {
       final shelf = node['musicCarouselShelfRenderer'];
       if (shelf is Map) {
-        final title = _extractRunsText(
-          shelf['header']?['musicCarouselShelfBasicHeaderRenderer']?['title'],
-        );
+        final header = shelf['header']?['musicCarouselShelfBasicHeaderRenderer'];
+        final title = _extractRunsText(header?['title']);
+        final moreBid = header?['moreContentButton']?['buttonRenderer']?['navigationEndpoint']
+                ?['browseEndpoint']?['browseId']
+            ?.toString();
+        if (title.isNotEmpty && moreBid != null && moreBid.isNotEmpty) {
+          moreBrowseIds[title.trim().toLowerCase()] = moreBid;
+        }
         final tracks = <TrackItem>[];
         _collectTracks(shelf['contents'], <String>{}, tracks);
         if (tracks.isNotEmpty) {
-          out.add(HomeShelf(title.isNotEmpty ? title : 'Rekomendasi', tracks));
+          final finalTitle = title.isNotEmpty ? title : 'Rekomendasi';
+          final exists = out.any((s) => s.title.toLowerCase() == finalTitle.toLowerCase());
+          if (!exists) {
+            out.add(HomeShelf(finalTitle, tracks, isCompact: _isCompactTitle(finalTitle)));
+          }
         }
         return;
       }
       for (final v in node.values) {
-        _collectShelves(v, out);
+        _collectShelves(v, out, moreBrowseIds);
       }
     } else if (node is List) {
       for (final item in node) {
-        _collectShelves(item, out);
+        _collectShelves(item, out, moreBrowseIds);
       }
+    }
+  }
+
+  /// Fetches recent/new releases from YouTube Music related to the user's taste artists.
+  static Future<List<TrackItem>> fetchRelatedNewReleases(List<String> tasteArtists) async {
+    if (tasteArtists.isEmpty) return [];
+    final year = DateTime.now().year;
+    final out = <TrackItem>[];
+    final seen = <String>{};
+    final topArtists = tasteArtists.take(4).toList();
+
+    final results = await Future.wait(topArtists.map((artist) async {
+      try {
+        final tracks = await searchMusic('$artist new release $year');
+        return tracks.take(4).toList();
+      } catch (_) {
+        return <TrackItem>[];
+      }
+    }));
+
+    for (final batch in results) {
+      for (final t in batch) {
+        if (out.length >= 18) break;
+        final key = t.youtubeId.isNotEmpty ? t.youtubeId : t.trackKey;
+        if (key.isNotEmpty && seen.add(key)) {
+          out.add(t);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Reports playback & watchtime pings to YouTube Music using SAPISID cookies
+  /// so tracks played on mobile sync into YT Music History & FYP recommendations.
+  static Future<bool> reportPlaybackHistory(
+    String videoId, {
+    required double playedSec,
+    required double durationSec,
+  }) async {
+    final vid = videoId.trim();
+    if (vid.isEmpty) return false;
+    final headers = await _buildAuthHeaders();
+    if (!headers.containsKey('Authorization')) return false;
+
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$_origin/youtubei/v1/player?prettyPrint=false'),
+            headers: headers,
+            body: jsonEncode({
+              'videoId': vid,
+              'contentCheckOk': true,
+              'racyCheckOk': true,
+              'context': _webRemixContext(),
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) return false;
+      final data = jsonDecode(resp.body);
+      if (!_isLoggedInResponse(data)) return false;
+
+      final cpn = _randomCpn();
+      final played = playedSec < 1.0 ? 1.0 : playedSec;
+      final dur = durationSec < played ? played : durationSec;
+      final cmt = played.toStringAsFixed(3);
+      final lenStr = dur.toStringAsFixed(3);
+
+      final pingHeaders = <String, String>{
+        'Authorization': headers['Authorization']!,
+        'Cookie': headers['Cookie'] ?? '',
+        'Origin': _origin,
+        'Referer': '$_origin/',
+        'User-Agent': _webUa,
+        'X-Goog-AuthUser': '0',
+      };
+
+      final pbBase = data['playbackTracking']?['videostatsPlaybackUrl']?['baseUrl']?.toString();
+      if (pbBase != null && pbBase.isNotEmpty) {
+        final pbUri = Uri.parse(pbBase);
+        final pbFull = pbUri.replace(queryParameters: {
+          ...pbUri.queryParameters,
+          'cpn': cpn,
+          'ver': '2',
+          'c': 'WEB_REMIX',
+          'cver': _clientVersion,
+        });
+        await http.get(pbFull, headers: pingHeaders).timeout(const Duration(seconds: 6));
+      }
+
+      final wtBase = data['playbackTracking']?['videostatsWatchtimeUrl']?['baseUrl']?.toString();
+      if (wtBase != null && wtBase.isNotEmpty) {
+        final wtUri = Uri.parse(wtBase);
+        final wtFull = wtUri.replace(queryParameters: {
+          ...wtUri.queryParameters,
+          'cpn': cpn,
+          'ver': '2',
+          'c': 'WEB_REMIX',
+          'cver': _clientVersion,
+          'cmt': cmt,
+          'st': '0',
+          'et': cmt,
+          'len': lenStr,
+          'state': 'playing',
+        });
+        await http.get(wtFull, headers: pingHeaders).timeout(const Duration(seconds: 6));
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

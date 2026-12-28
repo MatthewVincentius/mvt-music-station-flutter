@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../services/audio_service.dart';
 import '../services/cookie_service.dart';
+import '../services/db_service.dart';
 import '../theme/palettes.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -23,6 +25,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _ytConnected = false;
   bool _spConnected = false;
+  bool _ytHistorySync = true;
 
   String tr(String id, String en) => widget.lang == 'en' ? en : id;
 
@@ -35,10 +38,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _refreshCookieStatus() async {
     final yt = await CookieService.hasYtCookies();
     final sp = await CookieService.hasSpCookies();
+    final hs = await DbService.getSetting('YTM_HISTORY_SYNC', '1');
     if (mounted) {
       setState(() {
         _ytConnected = yt;
         _spConnected = sp;
+        _ytHistorySync = hs != '0';
       });
     }
   }
@@ -295,6 +300,95 @@ class _SettingsScreenState extends State<SettingsScreen> {
           connected: _spConnected,
           isSpotify: true,
         ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: p.bgSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.borderStrong),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr('YouTube Music History Sync', 'YouTube Music History Sync'),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      tr(
+                        'Kirim ping pemutaran setelah 15 detik (via cookies SAPISID) agar lagu baru masuk ke riwayat & rekomendasi FYP YT Music.',
+                        'Send playback & watchtime pings after 15 seconds (via SAPISID cookies) so new tracks feed into YT Music history & FYP.',
+                      ),
+                      style: const TextStyle(fontSize: 11.5, color: Colors.white60, height: 1.35),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Switch(
+                value: _ytHistorySync,
+                activeColor: p.c1,
+                onChanged: (val) async {
+                  setState(() => _ytHistorySync = val);
+                  await MvtAudioController.instance?.setHistorySyncEnabled(val);
+                  if (MvtAudioController.instance == null) {
+                    await DbService.setSetting('YTM_HISTORY_SYNC', val ? '1' : '0');
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: p.bgSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.borderStrong),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Spotify History Sync',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      tr(
+                        'Cookies Spotify dipakai untuk membaca selera & mencocokkan rilisan terbaru di Beranda/FYP. Penulisan Recently Played ke akun Spotify dibatasi (hanya player DRM resmi).',
+                        'Spotify cookies are used to read taste & match new releases on Home/FYP. Writing Recently Played back to Spotify is restricted to official DRM players.',
+                      ),
+                      style: const TextStyle(fontSize: 11.5, color: Colors.white60, height: 1.35),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(99),
+                  color: Colors.white.withOpacity(0.06),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: Text(
+                  tr('Read-Only', 'Read-Only'),
+                  style: const TextStyle(fontSize: 11, color: Colors.white70),
+                ),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(14),
@@ -327,7 +421,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 20),
         Center(
           child: Text(
-            'MVT Music Station Mobile v1.7.8\nMade by Matthew Vincentius',
+            'MVT Music Station Mobile v1.8.0\nMade by Matthew Vincentius',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.white54),
           ),
