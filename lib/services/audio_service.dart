@@ -136,16 +136,12 @@ function onYouTubeIframeAPIReady(){
       },
       onStateChange:function(e){
         if(e.data===2&&window.mvtWantPlay){
-          setTimeout(function(){
-            if(window.mvtWantPlay&&player&&player.playVideo){
-              try{player.playVideo();}catch(err){}
-            }
-          },150);
+          try{player.playVideo();}catch(err){}
           return;
         }
         if(e.data===0){window.mvtWantPlay=false;}
         send({t:'state',s:e.data});
-        if(e.data===1){startTimer();}else{stopTimer();}
+        if(e.data===1){startTimer();}else if(e.data!==3){stopTimer();}
       },
       onError:function(e){window.mvtWantPlay=false;stopTimer();send({t:'error',code:e.data});}
     }
