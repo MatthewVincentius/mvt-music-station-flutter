@@ -191,9 +191,13 @@ class YtMusicApi {
     // 1. Follow max 1 continuation page for richer FYP while staying fast
     try {
       final tabs = data['contents']?['singleColumnBrowseResultsRenderer']?['tabs'];
-      final sl = (tabs is List && tabs.isNotEmpty)
-          ? tabs.first['tabRenderer']?['content']?['sectionListRenderer']
-          : null;
+      dynamic sl;
+      if (tabs is List && tabs.isNotEmpty) {
+        final tab = tabs.first;
+        if (tab is Map) {
+          sl = tab['tabRenderer']?['content']?['sectionListRenderer'];
+        }
+      }
       final contToken = _extractNextContinuation(sl?['continuations']);
       if (contToken != null) {
         final contData = await _browseContinuation(headers, contToken);
