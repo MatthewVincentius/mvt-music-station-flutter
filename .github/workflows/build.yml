@@ -292,8 +292,11 @@ jobs:
               "-keep class org.mozilla.javascript.** { *; }\n"
               "-keep class org.mozilla.classfile.ClassFileWriter\n"
               "-dontwarn org.mozilla.javascript.tools.**\n"
+              "-dontwarn org.mozilla.javascript.engine.**\n"
               "-dontwarn jdk.dynalink.**\n"
               "-dontwarn java.lang.invoke.**\n"
+              "-dontwarn javax.script.**\n"
+              "-dontwarn java.beans.**\n"
           )
           pg.write_text(pg_rules, encoding="utf-8")
           print("Wrote android/app/proguard-rules.pro")
