@@ -361,6 +361,23 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     notifyListeners();
   }
 
+  /// Stop current playback and clear the entire queue (used by swipe-to-dismiss Mini-Player).
+  Future<void> stopAndClearAll() async {
+    queue.clear();
+    currentIndex = -1;
+    isPlaying = false;
+    isLoading = false;
+    position = Duration.zero;
+    duration = Duration.zero;
+    errorMessage = null;
+    if (_useNative) {
+      await _player.stop();
+    } else if (_iframeReady) {
+      await webViewController?.runJavaScript('window.mvtPause();');
+    }
+    notifyListeners();
+  }
+
   Future<bool> _refillQueueIfNeeded(TrackItem seed, {bool force = false}) async {
     if (!autoplay || _isRefillingQueue) return false;
     final remaining = queue.length - currentIndex - 1;

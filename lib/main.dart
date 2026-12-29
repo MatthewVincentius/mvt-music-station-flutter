@@ -842,7 +842,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       },
       child: ListView(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        padding: const EdgeInsets.only(top: 4, bottom: 24),
+        padding: EdgeInsets.only(top: 4, bottom: _audio.currentTrack != null ? 172 : 100),
         children: [
           if (!showingSearch)
             SizedBox(
@@ -933,7 +933,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.fromLTRB(14, 14, 14, _audio.currentTrack != null ? 172 : 100),
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -991,7 +991,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
 
     return ListView(
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: 100),
       children: [
         _bentoCard(
           accent: _palette.c1,
@@ -1232,23 +1232,27 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     final cur = _audio.currentTrack;
     if (cur == null) return const SizedBox.shrink();
     final liked = _likedKeys.contains(cur.trackKey);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      decoration: BoxDecoration(
-        color: _palette.bgBarFor(_darkMode),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _palette.neonBorder(_palette.c1, _darkMode), width: 1.1),
-        boxShadow: [
-          BoxShadow(
-            color: _palette.c1.withOpacity(_darkMode ? 0.22 : 0.16),
-            blurRadius: 20,
-            spreadRadius: -4,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
+    return Dismissible(
+      key: ValueKey('mini-player-${cur.trackKey}'),
+      direction: DismissDirection.horizontal,
+      onDismissed: (_) => _audio.stopAndClearAll(),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        decoration: BoxDecoration(
+          color: _palette.bgBarFor(_darkMode).withOpacity(0.95),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: _palette.neonBorder(_palette.c1, _darkMode), width: 1.1),
+          boxShadow: [
+            BoxShadow(
+              color: _palette.c1.withOpacity(_darkMode ? 0.24 : 0.16),
+              blurRadius: 22,
+              spreadRadius: -4,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: () => setState(() => _tab = 2),
@@ -1334,6 +1338,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -1372,6 +1377,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                     ),
                   ),
                   child: Scaffold(
+                    extendBody: true,
                     backgroundColor: Colors.transparent,
                     appBar: AppBar(
                       backgroundColor: Colors.transparent,
@@ -1393,7 +1399,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.0.0',
+                              'v2.0.1',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),
