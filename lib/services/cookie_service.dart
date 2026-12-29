@@ -9,6 +9,8 @@ import 'db_service.dart';
 class CookieService {
   static const String _ytKey = 'YT_COOKIES_RAW';
   static const String _spKey = 'SP_COOKIES_RAW';
+  static const String _ytManualLogoutKey = 'YT_MANUAL_LOGOUT';
+  static const String _spManualLogoutKey = 'SP_MANUAL_LOGOUT';
   static const MethodChannel _cookieChannel = MethodChannel('com.mvt.musicstation/cookies');
 
   static const List<String> ytDomains = [
@@ -22,13 +24,40 @@ class CookieService {
     'https://open.spotify.com',
   ];
 
-  static Future<String> getYtCookies() => DbService.getSetting(_ytKey);
-  static Future<String> getSpCookies() => DbService.getSetting(_spKey);
+  static bool _hasYtTokens(String c) {
+    final hasSapisid = c.contains('SAPISID') ||
+        c.contains('__Secure-1PAPISID') ||
+        c.contains('__Secure-3PAPISID');
+    final hasSid = c.contains('__Secure-1PSID') ||
+        c.contains('__Secure-3PSID') ||
+        c.contains('SID=');
+    return hasSapisid && hasSid;
+  }
+
+  static Future<String> syncFromNativeWebViewIfNeeded({required bool isSpotify}) async {
+    final key = isSpotify ? _spKey : _ytKey;
+    final logoutKey = isSpotify ? _spManualLogoutKey : _ytManualLogoutKey;
+    final existing = await DbService.getSetting(key);
+    final validExisting = isSpotify ? existing.contains('sp_dc') : _hasYtTokens(existing);
+    if (validExisting) return existing;
+
+    final manualLogout = await DbService.getSetting(logoutKey, '0');
+    if (manualLogout == '1' || !Platform.isAndroid) return existing;
+
+    final nativeHeader = await getNativeWebViewCookies(isSpotify: isSpotify);
+    if (nativeHeader.isNotEmpty && hasAuthCookieHeader(nativeHeader, isSpotify: isSpotify)) {
+      await DbService.setSetting(key, nativeHeader);
+      return nativeHeader;
+    }
+    return existing;
+  }
+
+  static Future<String> getYtCookies() => syncFromNativeWebViewIfNeeded(isSpotify: false);
+  static Future<String> getSpCookies() => syncFromNativeWebViewIfNeeded(isSpotify: true);
 
   static Future<bool> hasYtCookies() async {
     final c = await getYtCookies();
-    return c.contains('SAPISID') &&
-        (c.contains('__Secure-1PSID') || c.contains('__Secure-3PSID') || c.contains('SID='));
+    return _hasYtTokens(c);
   }
 
   static Future<bool> hasSpCookies() async {
@@ -80,6 +109,13 @@ class CookieService {
     }
   }
 
+  static Future<void> flushNativeWebViewCookies() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _cookieChannel.invokeMethod<void>('flushCookies');
+    } catch (_) {}
+  }
+
   static Future<String?> importCookiesFile({required bool isSpotify}) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -88,15 +124,19 @@ class CookieService {
     if (result == null || result.files.single.path == null) return null;
     final content = await File(result.files.single.path!).readAsString();
     await DbService.setSetting(isSpotify ? _spKey : _ytKey, content);
+    await DbService.setSetting(isSpotify ? _spManualLogoutKey : _ytManualLogoutKey, '0');
     return result.files.single.name;
   }
 
   static Future<void> saveWebViewCookies({required bool isSpotify, required String cookieHeader}) async {
     await DbService.setSetting(isSpotify ? _spKey : _ytKey, cookieHeader);
+    await DbService.setSetting(isSpotify ? _spManualLogoutKey : _ytManualLogoutKey, '0');
+    await flushNativeWebViewCookies();
   }
 
   static Future<void> clearCookies({required bool isSpotify}) async {
     await DbService.setSetting(isSpotify ? _spKey : _ytKey, '');
+    await DbService.setSetting(isSpotify ? _spManualLogoutKey : _ytManualLogoutKey, '1');
   }
 }
 
