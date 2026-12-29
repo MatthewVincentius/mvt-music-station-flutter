@@ -31,12 +31,30 @@ class ThemePalette {
     return c.withOpacity(opacity);
   }
 
-  Color get bgRoot => const Color(0xFF07070E);
-  Color get bgSurface => tintDark(c2, const Color(0xFF101022), 0.14);
-  Color get bgBar => tintDark(c1, const Color(0xFF0B0B18), 0.14, 0.96);
-  Color get borderStrong => c2.withOpacity(0.32);
-  Color get softPrimary => c1.withOpacity(0.18);
-  Color get softSecondary => c3.withOpacity(0.16);
+  Color get bgRoot => const Color(0xFF000000);
+  Color get bgSurface => const Color(0xFF0A0A12);
+  Color get bgBar => const Color(0xEB0A0A12);
+  Color get borderStrong => c2.withOpacity(0.48);
+  Color get softPrimary => c1.withOpacity(0.20);
+  Color get softSecondary => c3.withOpacity(0.18);
+
+  Color bgRootFor(bool darkMode) =>
+      darkMode ? const Color(0xFF000000) : tintDark(c2, const Color(0xFF0B0E1A), 0.14);
+
+  Color bgSurfaceFor(bool darkMode) =>
+      darkMode ? const Color(0xFF0A0A12) : tintDark(c2, const Color(0xFF181C30), 0.14, 0.88);
+
+  Color bgCardFor(bool darkMode) =>
+      darkMode ? const Color(0xFF0F0F18) : Colors.white.withOpacity(0.08);
+
+  Color bgBarFor(bool darkMode) =>
+      darkMode ? const Color(0xF00A0A12) : tintDark(c1, const Color(0xFF14182B), 0.16, 0.90);
+
+  Color borderStrongFor(bool darkMode) =>
+      darkMode ? c2.withOpacity(0.50) : Colors.white.withOpacity(0.22);
+
+  Color neonBorder(Color accent, bool darkMode) =>
+      darkMode ? accent.withOpacity(0.52) : accent.withOpacity(0.38);
 }
 
 const List<ThemePalette> gradientPalettes = [

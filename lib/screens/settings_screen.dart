@@ -7,16 +7,20 @@ import '../theme/palettes.dart';
 class SettingsScreen extends StatefulWidget {
   final ThemePalette palette;
   final String lang;
+  final bool darkMode;
   final ValueChanged<String> onThemeChanged;
   final ValueChanged<String> onLanguageChanged;
+  final ValueChanged<bool> onDarkModeChanged;
   final VoidCallback? onCookiesChanged;
 
   const SettingsScreen({
     super.key,
     required this.palette,
     required this.lang,
+    required this.darkMode,
     required this.onThemeChanged,
     required this.onLanguageChanged,
+    required this.onDarkModeChanged,
     this.onCookiesChanged,
   });
 
@@ -261,13 +265,75 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: p.bgSurfaceFor(widget.darkMode),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.neonBorder(p.c3, widget.darkMode)),
+            boxShadow: [
+              BoxShadow(
+                color: p.c3.withOpacity(widget.darkMode ? 0.14 : 0.10),
+                blurRadius: 18,
+                spreadRadius: -4,
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr('Mode Tampilan', 'Display Mode'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      tr(
+                        'Dark memakai latar hitam OLED #000000; Light mengembalikan nuansa kaca berwarna.',
+                        'Dark uses pure black OLED #000000; Light restores the tinted glass look.',
+                      ),
+                      style: const TextStyle(fontSize: 11.5, color: Colors.white60),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('Dark', style: TextStyle(fontSize: 11.5)),
+                selected: widget.darkMode,
+                onSelected: (_) => widget.onDarkModeChanged(true),
+                selectedColor: p.softPrimary,
+                side: BorderSide(color: widget.darkMode ? p.c1 : Colors.white24),
+              ),
+              const SizedBox(width: 6),
+              ChoiceChip(
+                label: const Text('Light', style: TextStyle(fontSize: 11.5)),
+                selected: !widget.darkMode,
+                onSelected: (_) => widget.onDarkModeChanged(false),
+                selectedColor: p.softSecondary,
+                side: BorderSide(color: !widget.darkMode ? p.c3 : Colors.white24),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: p.bgSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.borderStrong),
+            color: p.bgSurfaceFor(widget.darkMode),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.neonBorder(p.c2, widget.darkMode)),
+            boxShadow: [
+              BoxShadow(
+                color: p.c2.withOpacity(widget.darkMode ? 0.14 : 0.10),
+                blurRadius: 18,
+                spreadRadius: -4,
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
