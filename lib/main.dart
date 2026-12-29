@@ -381,6 +381,41 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     );
   }
 
+  Future<void> _renamePlaylistDialog(BuildContext ctx, PlaylistItem pl) async {
+    final ctrl = TextEditingController(text: pl.name);
+    await showDialog(
+      context: ctx,
+      builder: (_) => AlertDialog(
+        backgroundColor: _palette.bgSurfaceFor(_darkMode),
+        title: Text(tr('Ubah Nama Playlist', 'Rename Playlist')),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: tr('Nama playlist baru...', 'New playlist name...'),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(tr('Batal', 'Cancel')),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final next = ctrl.text.trim();
+              if (next.isNotEmpty) {
+                await DbService.renamePlaylist(pl.id, next);
+                await _refreshLibrary();
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: Text(tr('Simpan', 'Save')),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _fmt(Duration d) {
     final m = d.inMinutes;
     final s = d.inSeconds % 60;
@@ -947,12 +982,22 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
               leading: Icon(Icons.queue_music, color: _palette.c3),
               title: Text(pl.name),
               subtitle: Text('${pl.trackCount} ${tr('lagu', 'songs')}'),
-              trailing: IconButton(
-                icon: Icon(Icons.delete_outline, color: _palette.c1),
-                onPressed: () async {
-                  await DbService.deletePlaylist(pl.id);
-                  await _refreshLibrary();
-                },
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: Icon(Icons.edit_outlined, color: _palette.c3, size: 20),
+                    tooltip: tr('Ubah nama playlist', 'Rename playlist'),
+                    onPressed: () => _renamePlaylistDialog(ctx, pl),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.delete_outline, color: _palette.c1),
+                    onPressed: () async {
+                      await DbService.deletePlaylist(pl.id);
+                      await _refreshLibrary();
+                    },
+                  ),
+                ],
               ),
               onTap: () async {
                 final tracks = await DbService.listPlaylistTracks(pl.id);
@@ -1399,7 +1444,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.0.1',
+                              'v2.0.2',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),

@@ -146,9 +146,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: p.bgSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: p.borderStrong),
+        color: p.bgSurfaceFor(widget.darkMode),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: p.neonBorder(isSpotify ? p.c3 : p.c1, widget.darkMode)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -217,7 +217,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 190),
       children: [
         Text(
           tr('Pengaturan MVT Music Station', 'MVT Music Station Settings'),
@@ -227,9 +227,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: p.bgSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.borderStrong),
+            color: p.bgSurfaceFor(widget.darkMode),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.neonBorder(p.c1, widget.darkMode)),
           ),
           child: Row(
             children: [
@@ -251,16 +251,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               ChoiceChip(
                 label: const Text('ID'),
+                labelStyle: TextStyle(
+                  color: widget.lang != 'en' ? Colors.white : Colors.white70,
+                  fontWeight: widget.lang != 'en' ? FontWeight.bold : FontWeight.normal,
+                ),
                 selected: widget.lang != 'en',
                 onSelected: (_) => widget.onLanguageChanged('id'),
                 selectedColor: p.softPrimary,
+                side: BorderSide(color: widget.lang != 'en' ? p.c1 : Colors.white24),
               ),
               const SizedBox(width: 8),
               ChoiceChip(
                 label: const Text('EN'),
+                labelStyle: TextStyle(
+                  color: widget.lang == 'en' ? Colors.white : Colors.white70,
+                  fontWeight: widget.lang == 'en' ? FontWeight.bold : FontWeight.normal,
+                ),
                 selected: widget.lang == 'en',
                 onSelected: (_) => widget.onLanguageChanged('en'),
                 selectedColor: p.softPrimary,
+                side: BorderSide(color: widget.lang == 'en' ? p.c1 : Colors.white24),
               ),
             ],
           ),
@@ -304,6 +314,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(width: 8),
               ChoiceChip(
                 label: const Text('Dark', style: TextStyle(fontSize: 11.5)),
+                labelStyle: TextStyle(
+                  color: widget.darkMode ? Colors.white : Colors.white70,
+                  fontWeight: widget.darkMode ? FontWeight.bold : FontWeight.normal,
+                ),
                 selected: widget.darkMode,
                 onSelected: (_) => widget.onDarkModeChanged(true),
                 selectedColor: p.softPrimary,
@@ -312,6 +326,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(width: 6),
               ChoiceChip(
                 label: const Text('Light', style: TextStyle(fontSize: 11.5)),
+                labelStyle: TextStyle(
+                  color: !widget.darkMode ? Colors.white : Colors.white70,
+                  fontWeight: !widget.darkMode ? FontWeight.bold : FontWeight.normal,
+                ),
                 selected: !widget.darkMode,
                 onSelected: (_) => widget.onDarkModeChanged(false),
                 selectedColor: p.softSecondary,
@@ -375,9 +393,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: p.bgSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.borderStrong),
+            color: p.bgSurfaceFor(widget.darkMode),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.neonBorder(p.c1, widget.darkMode)),
           ),
           child: Row(
             children: [
@@ -419,9 +437,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: p.bgSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.borderStrong),
+            color: p.bgSurfaceFor(widget.darkMode),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.neonBorder(p.c3, widget.darkMode)),
           ),
           child: Row(
             children: [
@@ -464,9 +482,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: p.bgSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.borderStrong),
+            color: p.bgSurfaceFor(widget.darkMode),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.neonBorder(p.c2, widget.darkMode)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -492,7 +510,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 20),
         Center(
           child: Text(
-            'MVT Music Station Mobile v1.8.3\nMade by Matthew Vincentius',
+            'MVT Music Station Mobile v2.0.2\nMade by Matthew Vincentius',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.white54),
           ),

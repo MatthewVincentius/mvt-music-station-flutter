@@ -1,34 +1,28 @@
-# MVT Music Station Mobile (Flutter — Android & iOS)
+# MVT Music Station Mobile v2.0.2+33 (Flutter — Android & iOS)
 
-Versi mobile **MVT Music Station** berbasis Flutter yang bisa di-build menjadi **Android `.apk`** dan **iOS `.ipa` (unsigned)** lewat **GitHub Actions** tanpa perlu menginstal Android Studio maupun Xcode di PC Windows.
+Versi mobile **MVT Music Station** berbasis Flutter yang dibangun otomatis menjadi **Android `.apk`** dan **iOS `.ipa` (unsigned)** melalui **GitHub Actions** tanpa perlu Android Studio atau Xcode di PC Windows.
 
-## Fitur Utama
-- **20 Tema Dinamis** (10 kombinasi gradasi + 10 warna solid) sama persis dengan versi desktop Rust.
-- **Visualizer LED Gradasi** yang otomatis mengikuti tema aktif dan berhenti saat musik di-pause.
-- **Pencarian & Pemutaran Audio YouTube** (`youtube_explode_dart` + `just_audio`).
-- **Playlist Lokal, Lagu Disukai & Riwayat** (`sqflite`), lengkap dengan tombol **hapus playlist**, **hapus lagu dari playlist**, serta **`+ Playlist`** & **`♥ Like`** di antrean **Now Playing**.
-- **Bahasa Indonesia & English** di menu Pengaturan.
-- **Cookies Tanpa Ribet**:
-  - **Login WebView** langsung di dalam aplikasi (YouTube Music / Spotify).
-  - **Import `cookies.txt`** opsional dari penyimpanan HP.
+## Fitur Utama (Terbaru v2.0.2+33)
+- **OLED Bento UI & Dark / Light Mode:** Tampilan kartu Bento modern dengan pilihan **Dark (`#000000`)** dan **Light (Classic Tinted Glass)** yang konsisten di seluruh kartu Settings, Home, Now Playing, dan Library.
+- **Floating Mini-Player & Bottom Nav (`extendBody: true`):** Area konten mengalir mulus di belakang sudut membulat floating Mini-Player dan Navigation Bar tanpa potongan kotak.
+- **Swipe-to-Dismiss Mini-Player:** Geser Mini-Player ke **kiri atau kanan** untuk menghentikan lagu dan mengosongkan seluruh antrean seketika.
+- **Seamless One-Way Marquee (`_MarqueeText`):** Mengukur lebar teks asli dengan `TextPainter` — berjalan terus satu arah bila judul kepanjangan, tetap diam bila muat.
+- **Indikator Loading Audio:** Badge `MEMUAT AUDIO...` / `LOADING...` dan spinner di tombol Play Now Playing maupun Mini-Player saat audio disiapkan.
+- **Manajemen Playlist Lengkap:** Buat playlist baru, **Ubah Nama (Rename)**, hapus playlist, hapus lagu dari playlist, plus tombol **`+ Playlist`** dan **`♥ Like`** di Mini-Player & Now Playing.
+- **20 Tema Dinamis & Visualizer LED Gradasi:** 10 gradasi + 10 warna solid yang tersinkron dengan tema aktif.
+- **Ikon Aplikasi Baru:** Menggunakan emblem M/T/V play dari logo resmi (`assets/images/mvt_icon.png`), otomatis digenerate oleh `flutter_launcher_icons` saat build GitHub Actions.
+- **Login WebView & Import `cookies.txt`:** Dukungan YouTube Music & Spotify, **History Sync**, background playback (`audio_service` + `just_audio`), serta pilihan bahasa **ID / EN**.
 
-## Cara Build APK & IPA Lewat GitHub (Tanpa Android Studio)
-
-1. Buat repository baru di GitHub (mis. `mvt-music-station-flutter`).
-2. Jalankan perintah berikut di PowerShell dari dalam folder ini:
+## Cara Build APK & IPA Lewat GitHub Actions
+Setiap `push` ke branch `main` otomatis menjalankan workflow **Build MVT Music Station (Android APK & iOS IPA)** (`.github/workflows/build.yml`).
 
 ```powershell
 cd "D:\MVT Music Station Rust\mvt-music-station-flutter"
-git init
 git add .
-git commit -m "Initial Flutter mobile app"
-git branch -M main
-git remote add origin <URL_REPO_GITHUB_KAMU>
-git push -u origin main
+git commit -m "feat(mobile): v2.0.2+33"
+git push origin main
 ```
 
-3. Buka tab **Actions** di repository GitHub kamu.
-4. Workflow **Build MVT Music Station (Android APK & iOS IPA)** akan otomatis berjalan.
-5. Setelah selesai (tanda centang hijau), unduh hasilnya di bagian **Artifacts**:
-   - `MVT-Music-Station-Android-APK` → file `app-release.apk` (langsung instal di HP Android).
-   - `MVT-Music-Station-iOS-IPA` → file `MVT-Music-Station-iOS-unsigned.ipa` (bisa di-*sideload* lewat AltStore/Sideloadly).
+Setelah selesai (centang hijau di tab **Actions**), unduh hasil build di bagian **Artifacts**:
+- `MVT-Music-Station-Android-APK` → `app-release.apk`
+- `MVT-Music-Station-iOS-IPA` → `MVT-Music-Station-iOS-unsigned.ipa`

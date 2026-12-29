@@ -111,6 +111,18 @@ class DbService {
     return d.insert('playlists', {'name': name.trim()});
   }
 
+  static Future<void> renamePlaylist(int playlistId, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    final d = await db;
+    await d.update(
+      'playlists',
+      {'name': trimmed},
+      where: 'id = ?',
+      whereArgs: [playlistId],
+    );
+  }
+
   static Future<void> deletePlaylist(int playlistId) async {
     final d = await db;
     await d.delete('playlist_tracks', where: 'playlist_id = ?', whereArgs: [playlistId]);
