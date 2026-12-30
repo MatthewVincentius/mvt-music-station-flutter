@@ -28,3 +28,8 @@ Pilih **Lirik** untuk mencari teks dan penanda waktu melalui LRCLIB. Tampilan La
 Gunakan Flutter stable dan Java 17 untuk Android. Build iOS memerlukan macOS dan Xcode. [Workflow build](.github/workflows/build.yml) membangkitkan proyek platform, memasang dependensi, menyiapkan layanan audio dan integrasi Android, lalu membuat APK serta IPA tanpa tanda tangan. Gunakan **Actions → Build MVT Music Station → Run workflow** untuk mengulang build dari branch yang dipilih.
 
 SQLite menyimpan pustaka dan teks lirik. File audio berada di direktori data aplikasi. Menghapus data aplikasi dapat menghapus unduhan. Jangan sertakan cookie atau token akun dalam laporan masalah.
+## Pengujian dan atribusi
+
+Jalankan `dart tool/check_cues.dart` untuk menguji penanda waktu, koreksi pelafalan, pembuka versi live, lirik manual, dan penolakan hasil yang tidak cocok.
+
+Tampilan Jepang menggunakan Kuroshiro dan Kuromoji. Aksara lain menggunakan tabel [AnyAscii 0.3.3](https://github.com/anyascii/anyascii) dengan [lisensi ISC](assets/transliteration/LICENSE). Transliterasi membantu pembacaan dan tidak menerjemahkan makna teks.

@@ -642,7 +642,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           ? track.youtubeId
           : (track.source == 'youtube' ? track.trackKey.replaceFirst('yt:', '') : '');
       if (vid.isEmpty && track.source == 'spotify') {
-        final cleanArtist = track.artist.trim();
+        final cleanArtist = track.artist.split('\u2022').first.trim();
         final hits = await YtMusicApi.searchMusic('$cleanArtist ${track.title}');
         if (hits.isNotEmpty && hits.first.youtubeId.isNotEmpty) {
           vid = hits.first.youtubeId;
