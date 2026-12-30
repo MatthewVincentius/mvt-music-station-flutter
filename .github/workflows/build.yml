@@ -44,7 +44,7 @@ jobs:
           dart tool/check_cues.dart
           dart tool/check_playback.dart
           dart tool/check_playback_cache.dart
-          flutter test test/japanese_readings_test.dart --reporter expanded
+          dart tool/check_japanese_readings.dart
 
       - name: Use the Flutter NDK for Whisper
         run: |

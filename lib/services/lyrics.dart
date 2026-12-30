@@ -12,7 +12,6 @@ export 'cues.dart';
 
 import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
 import 'package:http/http.dart' as http;
-import 'package:kuroshiro/kuroshiro.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:whisper_flutter_new/whisper_flutter_new.dart';
@@ -54,17 +53,6 @@ Future<List<Cue>> convertLyrics(List<Cue> lines) async {
   return lines;
 }
 
-Future<List<Cue>> readings(List<Cue> lines, {bool migrateLegacy = false}) async {
-  if (!usesJapanese(lines)) return lines;
-  final k = Kuroshiro();
-  await k.init();
-  return readJapaneseCues(
-    lines,
-    (text) => k.convert(text, to: ConvertTo.romaji, mode: ConvertMode.spaced),
-    migrateLegacy: migrateLegacy,
-  );
-}
-
 Future<void> storeLyrics(String key, List<Cue> lines) async {
   await (await DbService.db).insert('lyrics', {
     'id': key,
@@ -103,7 +91,21 @@ Future<List<Cue>> lyricsFor(
           try {
             final cached = saved;
             saved = await Isolate.run(() => readings(cached, migrateLegacy: true));
-            if (isActive?.call() ?? true) await storeLyrics(t.trackKey, saved);
+            if (isActive?.call() ?? true) {
+              final db = await DbService.db;
+              // Do not overwrite a manual edit saved while conversion ran.
+              final count = await db.update('lyrics', {
+                'body': jsonEncode(saved.map((c) => c.json()).toList()),
+              }, where: 'id=? AND body=?', whereArgs: [t.trackKey, rows.first['body']]);
+              if (count == 0) {
+                final current = await db.query('lyrics',
+                    where: 'id=?', whereArgs: [t.trackKey]);
+                if (current.isNotEmpty) {
+                  final newer = jsonDecode(current.first['body'] as String) as List;
+                  saved = newer.map((r) => Cue.fromJson(r as List<dynamic>)).toList();
+                }
+              }
+            }
           } catch (_) {
             // The cached lyrics remain available if the converter is unavailable.
           }
