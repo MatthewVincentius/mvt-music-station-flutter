@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'cues.dart';
 import 'lyrics_match.dart';
+import 'japanese_readings.dart';
 export 'cues.dart';
 
 import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
@@ -53,22 +54,15 @@ Future<List<Cue>> convertLyrics(List<Cue> lines) async {
   return lines;
 }
 
-Future<List<Cue>> readings(List<Cue> lines) async {
-  final jp = RegExp(r'[\u3040-\u30ff]');
-  if (!lines.any((x) => jp.hasMatch(x.text))) return lines;
+Future<List<Cue>> readings(List<Cue> lines, {bool migrateLegacy = false}) async {
+  if (!usesJapanese(lines)) return lines;
   final k = Kuroshiro();
   await k.init();
-  for (final c in lines) {
-    if (c.text != c.latin || c.text.isEmpty) continue;
-    try {
-      c.latin = expandVowels(
-        await k.convert(c.text, to: ConvertTo.romaji, mode: ConvertMode.spaced),
-      );
-    } catch (_) {
-      c.latin = c.text;
-    }
-  }
-  return lines;
+  return readJapaneseCues(
+    lines,
+    (text) => k.convert(text, to: ConvertTo.romaji, mode: ConvertMode.spaced),
+    migrateLegacy: migrateLegacy,
+  );
 }
 
 Future<void> storeLyrics(String key, List<Cue> lines) async {
@@ -103,8 +97,19 @@ Future<List<Cue>> lyricsFor(
   if (rows.isNotEmpty) {
     try {
       final body = jsonDecode(rows.first['body'] as String) as List;
-      final saved = body.map((r) => Cue(r[0], r[1], r[2])).toList();
-      if (saved.any((c) => c.text.trim().isNotEmpty)) return saved;
+      var saved = body.map((r) => Cue.fromJson(r as List<dynamic>)).toList();
+      if (saved.any((c) => c.text.trim().isNotEmpty)) {
+        if (needsJapaneseMigration(saved)) {
+          try {
+            final cached = saved;
+            saved = await Isolate.run(() => readings(cached, migrateLegacy: true));
+            if (isActive?.call() ?? true) await storeLyrics(t.trackKey, saved);
+          } catch (_) {
+            // The cached lyrics remain available if the converter is unavailable.
+          }
+        }
+        return saved;
+      }
     } catch (_) {}
   }
   final sig = LyricsSignature.fromMetadata(
@@ -242,6 +247,9 @@ Future<List<Cue>> analyze(
       if (await File(wav).length() < 959000) break;
     }
     if (!active() || heard.isEmpty) throw StateError('cancelled');
+    // The current mobile Whisper wrapper supplies text and timestamps, not
+    // independently scored phonetic alternatives. It can align timings, but
+    // must not use the same ambiguous kanji transcript to override any reading.
     final converted = await convertLyrics(heard);
     return alignCues(base, converted);
   } finally {

@@ -2,7 +2,7 @@ name: Build MVT Music Station (Android APK & iOS IPA)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, fix/contextual-readings-210 ]
   workflow_dispatch:
 
 concurrency:
@@ -44,6 +44,7 @@ jobs:
           dart tool/check_cues.dart
           dart tool/check_playback.dart
           dart tool/check_playback_cache.dart
+          flutter test test/japanese_readings_test.dart --reporter expanded
 
       - name: Use the Flutter NDK for Whisper
         run: |
@@ -382,6 +383,7 @@ jobs:
           retention-days: 30
 
   build-ios:
+    if: "github.ref_name == 'main' || github.ref_name == 'master'"
     name: Build iOS IPA (Unsigned / Sideload)
     runs-on: macos-26-intel
     steps:
@@ -438,6 +440,7 @@ jobs:
           retention-days: 30
 
   publish-android-release:
+    if: "github.ref_name == 'main' || github.ref_name == 'master'"
     name: Publish Android APK to Release
     runs-on: ubuntu-latest
     needs: [build-android]
@@ -472,6 +475,7 @@ jobs:
           files: release-assets/MVT-Music-Station.apk
 
   publish-ios-release:
+    if: "github.ref_name == 'main' || github.ref_name == 'master'"
     name: Publish iOS IPA to Release
     runs-on: ubuntu-latest
     needs: [build-ios]

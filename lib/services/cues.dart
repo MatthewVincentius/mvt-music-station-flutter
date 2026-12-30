@@ -4,8 +4,15 @@ class Cue {
   final String text;
   String latin;
   int? ms;
-  Cue(this.text, this.ms, [String? reading]) : latin = reading ?? text;
-  List<Object?> json() => [text, ms, latin];
+  // null = legacy/unknown; -1 = user override or protected legacy reading.
+  int? readingVersion;
+  Cue(this.text, this.ms, [String? reading, this.readingVersion])
+      : latin = reading ?? text;
+  factory Cue.fromJson(List<dynamic> row) => Cue(
+    row[0] as String, row[1] as int?, row[2] as String?,
+    row.length > 3 ? row[3] as int? : null,
+  );
+  List<Object?> json() => [text, ms, latin, readingVersion];
 }
 
 List<Cue> parseLyrics(String input) {
@@ -35,8 +42,13 @@ List<Cue> edited(List<Cue> old, String input, bool original) {
   if (rows.length != old.length) return parseLyrics(input);
   return List.generate(rows.length, (i) {
     final c = old[i];
-    if (original) return Cue(rows[i], c.ms, rows[i] == c.text ? c.latin : null);
-    return Cue(c.text, c.ms, rows[i]);
+    if (original) {
+      return rows[i] == c.text
+          ? Cue(c.text, c.ms, c.latin, c.readingVersion)
+          : Cue(rows[i], c.ms);
+    }
+    return Cue(c.text, c.ms, rows[i],
+        rows[i] == c.latin ? c.readingVersion : -1);
   });
 }
 
@@ -91,6 +103,7 @@ List<Cue> alignCues(List<Cue> base, List<Cue> heard) {
       c.text,
       c.ms == null ? hits[i] : max(0, c.ms! + median),
       c.latin,
+      c.readingVersion,
     );
   });
 }

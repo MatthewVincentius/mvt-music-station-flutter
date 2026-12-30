@@ -1,0 +1,200 @@
+time|あの時に|ano toki ni
+time|時が動く|toki ga ugoku
+time|その時は|sono toki wa
+time|迷った時も|mayotta toki mo
+time|三時に|sanji ni
+time|四時に|yoji ni
+time|七時に|shichiji ni
+time|九時に|kuji ni
+time|一時間だけ|ichijikan dake
+time|二時間も|nijikan mo
+time|時計の音|tokei no oto
+time|時代の波|jidai no nami
+time|時々、笑う|tokidoki, warau
+time|同時に|douji ni
+time|時間がない|jikan ga nai
+time|その時刻に|sono jikoku ni
+time|あの時点で|ano jiten de
+time|時雨の中|shigure no naka
+day|あの日に|ano hi ni
+day|ある日、|aru hi,
+day|寒い日は|samui hi wa
+day|夜が明ける日|yoru ga akeru hi
+day|日を重ねる|hi wo kasaneru
+day|春の日に|haru no hi ni
+day|同じ日だ|onaji hi da
+day|三日だけ|mikka dake
+day|一日に一度|ichinichi ni ichido
+day|五月一日|gogatsu tsuitachi
+day|二日も|futsuka mo
+day|四日まで|yokka made
+day|五日から|itsuka kara
+day|七日に|nanoka ni
+day|十日に|tooka ni
+day|二十日に|hatsuka ni
+day|三十日に|sanjuunichi ni
+day|一日中|ichinichijuu
+day|毎日が|mainichi ga
+day|誕生日に|tanjoubi ni
+day|この日記を|kono nikki wo
+day|あの日差し|ano hizashi
+day|この日常を|kono nichijou wo
+day|今日から|kyou kara
+day|昨日まで|kinou made
+day|明日も|ashita mo
+day|日曜日に|nichiyoubi ni
+day|日々の色|hibi no iro
+day|あの日の光|ano hi no hikari
+day|その日時を|sono nichiji wo
+day|この日程で|kono nittei de
+day|その日の出|sono hinode
+day|日本語で|nihongo de
+verb|生きている|ikite iru
+verb|生まれた|umareta
+verb|生える|haeru
+verb|生の声|nama no koe
+verb|花が咲く|hana ga saku
+verb|夢を見る|yume wo miru
+verb|空を飛ぶ|sora wo tobu
+verb|扉が開く|tobira ga aku
+verb|本を開く|hon wo hiraku
+verb|手を引いて|te wo hiite
+verb|心に残る|kokoro ni nokoru
+verb|涙が落ちる|namida ga ochiru
+verb|海に帰る|umi ni kaeru
+verb|雨が降る|ame ga furu
+verb|道を歩く|michi wo aruku
+verb|声が届く|koe ga todoku
+noun|大人になる|otona ni naru
+noun|一人で|hitori de
+noun|二人の夢|futari no yume
+noun|友達と|tomodachi to
+noun|足音が|ashioto ga
+noun|青空に|aozora ni
+noun|紅葉（もみじ）が|momiji ga
+noun|小鳥の歌|kotori no uta
+noun|七夕の夜|tanabata no yoru
+noun|今朝の風|kesa no kaze
+noun|夕焼けの空|yuuyake no sora
+noun|花火の音|hanabi no oto
+noun|大丈夫だ|daijoubu da
+noun|一緒に|issho ni
+noun|笑顔で|egao de
+name|田中君は|tanaka kun wa
+name|山田さんと|yamada san to
+name|鈴木さんが|suzuki san ga
+name|東京へ|toukyou e
+name|大阪に|oosaka ni
+name|京都から|kyouto kara
+name|日向（ひなた）へ|hinata e
+name|明日香（あすか）と|asuka to
+gloss|宇宙（そら）へ|sora e
+gloss|運命(さだめ)を|sadame wo
+gloss|永遠（とわ）に|towa ni
+gloss|時間(とき)の中|toki no naka
+gloss|時間（じかん）が|jikan ga
+gloss|未来（あす）へ|asu e
+gloss|現在（いま）は|ima wa
+gloss|地球（ほし）に|hoshi ni
+gloss|明日（あした）も|ashita mo
+gloss|星（ほし）と月（つき）|hoshi to tsuki
+particle|僕は君を|boku wa kimi wo
+particle|君は誰？|kimi wa dare?
+particle|彼女は笑う|kanojo wa warau
+particle|海へ行く|umi e iku
+particle|空は青い|sora wa aoi
+particle|花は咲く|hana wa saku
+particle|母は歌う|haha wa utau
+particle|春は来る|haru wa kuru
+particle|こんにちは！|konnichiwa!
+particle|はじめての朝|hajimete no asa
+particle|このままで|kono mama de
+particle|私は、ここにいる。|watashi wa, koko ni iru.
+particle|僕と君とでは|boku to kimi to de wa
+particle|まだ遠い|mada tooi
+particle|君の声だけ|kimi no koe dake
+time|午前九時に|gozen kuji ni
+time|六時から|rokuji kara
+time|何時（なんじ）に|nanji ni
+time|その時だけ|sono toki dake
+time|時計は動く|tokei wa ugoku
+day|九月一日に|kugatsu tsuitachi ni
+day|一月十日|ichigatsu tooka
+day|八日に|youka ni
+day|九日に|kokonoka ni
+day|六日に|muika ni
+day|二十四日|nijuuyokka
+day|十四日|juuyokka
+day|あの日から|ano hi kara
+day|新しい日々|atarashii hibi
+day|日光が|nikkou ga
+day|その日に|sono hi ni
+day|朝日が昇る|asahi ga noboru
+day|今日の空|kyou no sora
+day|毎朝の日課|maiasa no nikka
+verb|通った道|tootta michi
+verb|笑った顔|waratta kao
+verb|歌った時|utatta toki
+verb|思った時に|omotta toki ni
+verb|戻ってきた|modotte kita
+verb|迷っている|mayotte iru
+verb|眠っている|nemutte iru
+verb|晴れた朝|hareta asa
+verb|風が止む|kaze ga yamu
+noun|先生の声|sensei no koe
+noun|学生の声|gakusei no koe
+noun|人生の中|jinsei no naka
+noun|生の音|nama no oto
+noun|風景を|fuukei wo
+noun|友人が|yuujin ga
+noun|真夜中に|mayonaka ni
+noun|時計台の前|tokeidai no mae
+noun|空気を|kuuki wo
+noun|大切な人|taisetsu na hito
+noun|昨日の雨|kinou no ame
+noun|青い海|aoi umi
+noun|桜の花|sakura no hana
+particle|父は笑う|chichi wa warau
+particle|君へ|kimi e
+particle|鳥は飛ぶ|tori wa tobu
+particle|明日へ|ashita e
+particle|夜は静か|yoru wa shizuka
+particle|町へ帰る|machi e kaeru
+particle|手は冷たい|te wa tsumetai
+particle|雨は降る|ame wa furu
+particle|花が咲いた！|hana ga saita!
+gloss|太陽（ひ）が|hi ga
+gloss|生命（いのち）は|inochi wa
+gloss|永遠(えいえん)に|eien ni
+gloss|心（こころ）へ|kokoro e
+gloss|世界（せかい）を|sekai wo
+gloss|世界（ほし）を|hoshi wo
+gloss|明日(あす)の風|asu no kaze
+gloss|時(じ)と時(とき)|ji to toki
+gloss|日(か)と日(ひ)|ka to hi
+name|花子さんの|hanako san no
+name|田中さんへ|tanaka san e
+name|山田君と|yamada kun to
+name|東京の夜|toukyou no yoru
+name|北海道に|hokkaidou ni
+name|日本（にっぽん）へ|nippon e
+compound|六時間だけ|rokujikan dake
+compound|八時間も|hachijikan mo
+compound|日付を|hizuke wo
+compound|その日光を|sono nikkou wo
+compound|この日課を|kono nikka wo
+compound|静かな人生|shizuka na jinsei
+compound|大きな人形|ooki na ningyou
+compound|あの日の出会い|ano hi no deai
+compound|あの日の出来事|ano hi no dekigoto
+compound|今日の出来事|kyou no dekigoto
+compound|彼の時間|kare no jikan
+compound|彼の時計|kare no tokei
+compound|月曜日の朝|getsuyoubi no asa
+compound|時計の針|tokei no hari
+compound|先生は笑った|sensei wa waratta
+compound|学校へ行く|gakkou e iku
+compound|毎日を|mainichi wo
+compound|日が沈む|hi ga shizumu
+compound|日は昇る|hi wa noboru
+compound|風が吹いた日|kaze ga fuita hi
