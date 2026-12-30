@@ -1,4 +1,5 @@
 import '../lib/services/cues.dart';
+import '../lib/services/lyrics_match.dart';
 
 void check(bool value, String name) {
   if (!value) throw StateError(name);
@@ -32,5 +33,61 @@ void main() {
     expandVowels('minna mo s\u014d nara ii na') == 'minna mo sou nara ii na',
     'long vowels',
   );
-  print('6 lyric checks passed');
+  final signature = LyricsSignature.fromMetadata(
+    'Example Singer - Sample Song (Official MV)', 'Example Singer - Topic', 180,
+  );
+  check(signature.titles.first == 'Sample Song' &&
+      signature.artists.first == 'Example Singer', 'clean video metadata');
+  final firstTake = LyricsSignature.fromMetadata(
+    'Example Singer - Sample Song / THE FIRST TAKE', 'THE FIRST TAKE', 180,
+  );
+  check(firstTake.alternate && firstTake.titles.first == 'Sample Song' &&
+      firstTake.artists.first == 'Example Singer', 'extract live performer');
+  final anime = LyricsSignature.fromMetadata(
+    'Example Anime ED [Sample Song] Full', 'Uploader', 180,
+  );
+  check(anime.titles.contains('Sample Song'), 'anime metadata title hint');
+  final entries = [
+    {'trackName': 'Different song', 'artistName': 'Example Singer',
+      'duration': 180, 'plainLyrics': 'Wrong line'},
+    {'trackName': 'Sample Song', 'artistName': 'Example Singer',
+      'duration': 180, 'syncedLyrics': '',
+      'plainLyrics': 'Sample line one\nSample line two'},
+  ];
+  final match = chooseLyrics(signature, entries);
+  check(match != null && match.lines.length == 2 &&
+      match.lines.first.text == 'Sample line one', 'empty synced uses plain');
+  final timed = [
+    {'trackName': 'Sample Song', 'artistName': 'Example Singer',
+      'duration': 180, 'syncedLyrics': '[00:01]Synthetic one\n[00:03]Synthetic two\n[00:05]Synthetic three'}
+  ];
+  check(chooseLyrics(signature, timed)?.timed == true, 'safe timed match');
+  check(chooseLyrics(firstTake, timed)?.lines.every((c) => c.ms == null) == true,
+      'do not reuse studio clock for alternate performance');
+  check(chooseLyrics(signature, [
+    {'trackName': 'Sample Song', 'artistName': 'Unrelated artist',
+      'duration': 210, 'plainLyrics': 'Wrong'}
+  ]) == null, 'reject mismatched duration and artist');
+  final episode = LyricsSignature.fromMetadata(
+    'Sakurasou no Pet na Kanojo ED \u300cDAYS of DASH\u300d Full',
+    'Future Episodes', 249,
+  );
+  final episodeChoice = chooseLyrics(episode, [
+    {'trackName': 'DAYS of DASH', 'artistName': 'Suzuki Konomi',
+      'duration': 251, 'plainLyrics': 'Synthetic test text'},
+  ]);
+  check(episodeChoice != null && !episodeChoice.timed,
+      'anime video uploader differs from performer');
+  final liveSignature = LyricsSignature.fromMetadata(
+    'LiSA - \u7d05\u84ee\u83ef / THE FIRST TAKE', 'THE FIRST TAKE', 330,
+  );
+  check(liveSignature.titles.first == '\u7d05\u84ee\u83ef' && liveSignature.artists.first == 'LiSA',
+      'first take title and original performer');
+  final liveResult = chooseLyrics(liveSignature, [
+    {'trackName': '\u7d05\u84ee\u83ef', 'artistName': 'LiSA',
+      'duration': 238, 'syncedLyrics': '[00:01]Synthetic live test'},
+  ]);
+  check(liveResult != null && !liveResult.timed && liveResult.lines.first.ms == null,
+      'live version shows untimed text, never uses shorter studio timing');
+  print('16 lyric checks passed');
 }

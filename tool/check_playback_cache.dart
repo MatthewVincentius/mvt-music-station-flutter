@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../lib/services/playback_cache.dart';
+import '../lib/services/offline_format.dart';
 
 void check(bool ok, String why) {
   if (!ok) throw StateError(why);
@@ -106,7 +107,11 @@ Future<void> main() async {
       !await root.list(recursive: true).any((f) => f.path.endsWith('.part')),
       'no partial files',
     );
-    print('12 cache checks passed');
+    check(offlineAudioExtension('audio/mpeg') == 'mp3', 'MP3 suffix');
+    check(offlineAudioExtension('audio/mp4; codecs=mp4a') == 'm4a',
+        'M4A media type parameters');
+    check(offlineAudioExtension('text/html') == null, 'reject HTML');
+    print('15 cache/offline checks passed');
   } finally {
     await server.close(force: true);
     await root.delete(recursive: true);

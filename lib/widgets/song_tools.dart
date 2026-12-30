@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../services/audio_service.dart';
@@ -183,12 +186,28 @@ class _Tools extends State<SongTools>
         setState(() => saved = true);
         message(tr('Tersimpan di Offline.', 'Saved to Offline.'));
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && id == song.trackKey) {
-        message(tr(
-          'Audio lengkap belum tersedia untuk disimpan.',
-          'A complete audio file is not available to save.',
-        ));
+        final reason = error is OfflineFailure ? error.reason : '';
+        final status = error is OfflineFailure ? error.status : null;
+        final msg = switch (reason) {
+          'busy' => tr('Penyimpanan sedang berjalan.', 'Save already in progress.'),
+          'source' => tr('Sumber tidak menyediakan file audio lengkap untuk disimpan.',
+              'The source has no complete downloadable audio file.'),
+          'denied' => tr('Sumber tidak mengizinkan unduhan (HTTP $status).',
+              'The source does not permit this download (HTTP $status).'),
+          'http' => tr('Unduhan gagal (HTTP $status).', 'Download failed (HTTP $status).'),
+          'unsupported' => tr('Format audio unduhan tidak didukung.',
+              'Unsupported download audio format.'),
+          'incomplete' => tr('File audio tidak lengkap; tidak disimpan.',
+              'Incomplete audio file; nothing saved.'),
+          _ => error is TimeoutException
+              ? tr('Waktu tunggu unduhan habis.', 'Download timed out.')
+              : error is FileSystemException
+                  ? tr('Gagal menyimpan file di perangkat.', 'Could not save the file on device.')
+                  : tr('Audio gagal disimpan.', 'Could not save audio.'),
+        };
+        message(msg);
       }
     }
   }
@@ -219,22 +238,34 @@ class _Tools extends State<SongTools>
       }
       final result = ai
           ? await analyze(widget.song, rows, active, localAudio: localAudio)
-          : await lyricsFor(widget.song);
+          : await lyricsFor(widget.song,
+              durationSec: widget.player.duration.inSeconds > 0
+                  ? widget.player.duration.inSeconds : widget.song.durationSec,
+              isActive: active);
       if (!active()) return;
+      if (!ai && result.isEmpty) {
+        message(tr('Lirik yang cocok belum tersedia.', 'No matching lyrics are available.'));
+        return;
+      }
       if (ai) await storeLyrics(id, result);
       if (active())
         setState(() {
           rows = result;
           last = -1;
         });
-    } catch (_) {
-      if (active())
-        message(
-          tr(
-            'Sinkronisasi belum berhasil. Lirik sebelumnya disimpan.',
-            'Sync unavailable. Previous lyrics kept.',
-          ),
-        );
+    } catch (error) {
+      if (active()) {
+        if (!ai) {
+          message(error is LyricsLookupException && error.reason == 'rate limit'
+              ? tr('Layanan lirik sedang membatasi permintaan. Coba lagi nanti.',
+                    'Lyrics service is rate limited. Try again later.')
+              : tr('Pencarian lirik gagal. Lirik sebelumnya dipertahankan.',
+                    'Lyrics lookup failed. Previous lyrics kept.'));
+        } else {
+          message(tr('Sinkronisasi belum berhasil. Lirik sebelumnya disimpan.',
+              'Sync unavailable. Previous lyrics kept.'));
+        }
+      }
     } finally {
       if (mounted && request == generation) setState(() => loading = false);
     }

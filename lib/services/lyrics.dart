@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -5,6 +6,7 @@ import 'dart:isolate';
 import 'package:flutter/services.dart' show rootBundle;
 
 import 'cues.dart';
+import 'lyrics_match.dart';
 export 'cues.dart';
 
 import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
@@ -76,41 +78,109 @@ Future<void> storeLyrics(String key, List<Cue> lines) async {
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 }
 
-Future<List<Cue>> lyricsFor(TrackItem t) async {
+class LyricsLookupException implements Exception {
+  final String reason;
+  const LyricsLookupException(this.reason);
+}
+
+DateTime? _lyricsRetryAt;
+const _lyricsHeaders = {
+  'User-Agent':
+      'MVT Music Station Mobile 2.1.0 (https://github.com/MatthewVincentius/mvt-music-station-flutter)',
+  'Accept': 'application/json',
+};
+
+Future<List<Cue>> lyricsFor(
+  TrackItem t, {
+  int? durationSec,
+  bool Function()? isActive,
+}) async {
   final rows = await (await DbService.db).query(
     'lyrics',
     where: 'id=?',
     whereArgs: [t.trackKey],
   );
   if (rows.isNotEmpty) {
-    final body = jsonDecode(rows.first['body'] as String) as List;
-    return body.map((r) => Cue(r[0], r[1], r[2])).toList();
+    try {
+      final body = jsonDecode(rows.first['body'] as String) as List;
+      final saved = body.map((r) => Cue(r[0], r[1], r[2])).toList();
+      if (saved.any((c) => c.text.trim().isNotEmpty)) return saved;
+    } catch (_) {}
   }
-  final title = t.title
-      .replaceAll(
-        RegExp(
-          r'\s*[\[(](official|lyrics?|mv|audio|music video).*?[\])]',
-          caseSensitive: false,
-        ),
-        '',
-      )
-      .trim();
-  final r = await http
-      .get(
-        Uri.https('lrclib.net', '/api/get', {
-          'artist_name': t.artist,
-          'track_name': title.startsWith(t.artist + ' - ')
-              ? title.substring(t.artist.length + 3)
-              : title,
-        }),
-      )
-      .timeout(const Duration(seconds: 12));
-  if (r.statusCode != 200) return [];
-  final json = jsonDecode(utf8.decode(r.bodyBytes));
-  final raw = parseLyrics(json['syncedLyrics'] ?? json['plainLyrics'] ?? '');
-  final lines = await convertLyrics(raw);
-  if (lines.isNotEmpty) await storeLyrics(t.trackKey, lines);
-  return lines;
+  final sig = LyricsSignature.fromMetadata(
+    t.title, t.artist, durationSec ?? t.durationSec,
+  );
+  if (sig.titles.isEmpty) return [];
+  final cooldown = _lyricsRetryAt;
+  if (cooldown != null && DateTime.now().isBefore(cooldown)) {
+    throw const LyricsLookupException('rate limit');
+  }
+  final client = http.Client();
+  var requests = 0;
+  bool active() => isActive?.call() ?? true;
+  Future<List<Object?>> fetch(String path, Map<String, String> query) async {
+    if (!active()) return [];
+    if (requests++ > 0) await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!active()) return [];
+    final response = await client.get(
+      Uri.https('lrclib.net', path, query), headers: _lyricsHeaders,
+    ).timeout(const Duration(seconds: 6));
+    if (response.statusCode == 429 || response.statusCode == 503) {
+      final seconds = int.tryParse(response.headers['retry-after'] ?? '') ??
+          (response.statusCode == 429 ? 60 : 5);
+      _lyricsRetryAt = DateTime.now().add(Duration(seconds: seconds < 1 ? 1 : seconds));
+      throw const LyricsLookupException('rate limit');
+    }
+    if (response.statusCode == 404 || response.statusCode == 400) return [];
+    if (response.statusCode != 200) throw const LyricsLookupException('service');
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+    if (data is List) return data;
+    if (data is Map) return [data];
+    return [];
+  }
+
+  LyricsChoice? best;
+  void consider(Iterable<Object?> entries) {
+    final found = chooseLyrics(sig, entries);
+    if (found != null && (best == null || found.score > best!.score)) best = found;
+  }
+  try {
+    if (sig.artists.isNotEmpty) {
+      try {
+        consider(await fetch('/api/get', {
+          'track_name': sig.titles.first,
+          'artist_name': sig.artists.first,
+          if (t.album.isNotEmpty) 'album_name': t.album,
+          if (sig.duration > 0 && sig.duration <= 3600)
+            'duration': sig.duration.toString(),
+        }));
+      } on TimeoutException {} on FormatException {}
+    }
+    if (best?.timed != true) {
+      for (final query in sig.queries.take(3)) {
+        if (!active()) return [];
+        try {
+          consider(await fetch('/api/search', {'q': query}));
+        } on TimeoutException {} on FormatException {} on LyricsLookupException {
+          if (best != null) break;
+          rethrow;
+        }
+        if (best?.timed == true) break;
+      }
+    }
+    final selection = best;
+    if (selection == null || !active()) return [];
+    var lines = selection.lines;
+    try {
+      lines = await convertLyrics(lines);
+    } catch (_) {
+      // Transliteration can fail on device; still display the original text.
+    }
+    if (lines.isNotEmpty && active()) await storeLyrics(t.trackKey, lines);
+    return lines;
+  } finally {
+    client.close();
+  }
 }
 
 bool _running = false;

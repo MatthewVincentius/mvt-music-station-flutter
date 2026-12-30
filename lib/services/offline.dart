@@ -9,7 +9,15 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/track.dart';
 import 'db_service.dart';
+import 'offline_format.dart';
 import 'ytmusic_api.dart';
+
+class OfflineFailure implements Exception {
+  final String reason;
+  final int? status;
+  const OfflineFailure(this.reason, [this.status]);
+}
+
 
 class Offline {
   static final changes = ValueNotifier<int>(0);
@@ -23,7 +31,7 @@ class Offline {
     final rows = await db.query('downloads', where: 'id=?', whereArgs: [key]);
     if (rows.isEmpty) return null;
     final file = File('${(await folder()).path}/${rows.first["file"]}');
-    if (await file.exists()) return file;
+    if (await file.exists() && await file.length() > 0) return file;
     await db.delete('downloads', where: 'id=?', whereArgs: [key]);
     return null;
   }
@@ -57,7 +65,7 @@ class Offline {
 
   static Future<File> importAudio(TrackItem t, File source) async {
     final key = t.trackKey;
-    if (!busy.add(key)) throw StateError('busy');
+    if (!busy.add(key)) throw const OfflineFailure('busy');
     changes.value++;
     File? part;
     try {
@@ -65,15 +73,15 @@ class Offline {
       if (local != null) return local;
       final ext = source.uri.pathSegments.last.split('.').last.toLowerCase();
       if (!supportedAudioExtensions.contains(ext)) {
-        throw StateError('unsupported audio');
+        throw const OfflineFailure('unsupported');
       }
       final bytes = await source.length();
-      if (bytes <= 0) throw StateError('empty audio');
+      if (bytes <= 0) throw const OfflineFailure('incomplete');
       final name = '${sha256.convert(utf8.encode(key))}.$ext';
       final path = '${(await folder()).path}/$name';
       part = File('$path.part');
       await source.copy(part.path);
-      if (await part.length() != bytes) throw StateError('incomplete');
+      if (await part.length() != bytes) throw const OfflineFailure('incomplete');
       final file = await part.rename(path);
       try {
         await (await DbService.db).insert('downloads', {
@@ -95,32 +103,36 @@ class Offline {
 
   static Future<File> save(TrackItem t) async {
     final key = t.trackKey;
-    if (!busy.add(key)) throw StateError('busy');
+    if (!busy.add(key)) throw const OfflineFailure('busy');
     changes.value++;
     final client = http.Client();
     File? part;
     try {
       final local = await find(key);
       if (local != null) return local;
-      final id = t.youtubeId.isEmpty
-          ? key.replaceFirst('yt:', '')
-          : t.youtubeId;
+      final id = t.youtubeId.isNotEmpty
+          ? t.youtubeId
+          : (key.startsWith('yt:') ? key.substring(3) : '');
+      if (id.isEmpty) throw const OfflineFailure('source');
       final audio = (await YtMusicApi.resolveAudioStream(
         id,
       ).timeout(const Duration(seconds: 25))).stream;
       if (audio == null || audio.url.scheme != 'https')
-        throw StateError('unavailable');
+        throw const OfflineFailure('source');
       final req = http.Request('GET', audio.url)..headers.addAll(audio.headers);
       req.headers.removeWhere((k, _) => k.toLowerCase() == 'range');
       final response = await client
           .send(req)
           .timeout(const Duration(seconds: 30));
       final type = response.headers['content-type'] ?? '';
-      if (response.statusCode != 200 ||
-          (!type.startsWith('audio/') && !type.contains('octet-stream'))) {
-        throw StateError('audio unavailable');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw OfflineFailure('denied', response.statusCode);
       }
-      final ext = type.contains('webm') ? 'webm' : 'm4a';
+      if (response.statusCode != 200) {
+        throw OfflineFailure('http', response.statusCode);
+      }
+      final ext = offlineAudioExtension(type);
+      if (ext == null) throw const OfflineFailure('unsupported');
       final name = '${sha256.convert(utf8.encode(key))}.$ext';
       final path = '${(await folder()).path}/$name';
       part = File('$path.part');
@@ -130,7 +142,7 @@ class Offline {
       final size = await part.length();
       if (size == 0 ||
           (response.contentLength != null && size != response.contentLength))
-        throw StateError('incomplete');
+        throw const OfflineFailure('incomplete');
       final file = await part.rename(path);
       try {
         await (await DbService.db).insert('downloads', {
