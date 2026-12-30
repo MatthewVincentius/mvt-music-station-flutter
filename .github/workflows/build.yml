@@ -407,9 +407,8 @@ jobs:
           sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
           signer="$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -x "$signer"
-          aapt="$(dirname "$signer")/aapt"
           align="$(dirname "$signer")/zipalign"
-          test -x "$aapt" && test -x "$align"
+          test -x "$align"
           full="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
           version="${full%%+*}"
           code="${full##*+}"
@@ -426,11 +425,12 @@ jobs:
           unset MVT_KEYSTORE_PASSWORD
           "$signer" verify --verbose --print-certs "$out" | tee "$outdir/SIGNING-VERIFICATION.txt"
           grep -Fx 'Number of signers: 1' "$outdir/SIGNING-VERIFICATION.txt"
-          grep -Fxi "Signer #1 certificate SHA-256 digest: $expected" "$outdir/SIGNING-VERIFICATION.txt"
+          # Newer apksigner names its output V3.0 Signer rather than Signer #1.
+          # Every reported signer certificate digest must be the one pinned key.
+          actual="$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' "$outdir/SIGNING-VERIFICATION.txt" | sort -u)"
+          test "$actual" = "$expected"
           "$align" -c 4 "$out"
-          unzip -tq "$out"
-          manifest="$("$aapt" dump badging "$out")"
-          printf '%s\n' "$manifest" | grep -F "package: name='com.mvt.musicstation.mvt_music_station' versionCode='$code' versionName='$version'"
+          python3 tool/verify_android_apk.py "$out" --version "$version" --code "$code" --certificate "$expected" | tee "$outdir/APK-VERIFICATION.json"
           (cd "$outdir" && sha256sum "MVT-Music-Station-Android-v$version.apk" > SHA256SUMS.txt)
           echo "Verified permanent-signed Android APK $version (code $code)."
 
