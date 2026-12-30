@@ -8,22 +8,53 @@ void check(bool ok, String message) {
 Future<void> main() async {
   check(contextualJapaneseInput('あの時に').contains(' toki '), 'standalone time');
   check(contextualJapaneseInput('あの日に').contains(' hi '), 'standalone day');
-  for (final word in ['時間', '時代', '時計', '時雨', '時点', '日記',
-    '日常', '日曜日', '毎日', '誕生日', '日本語', '日付', '日数']) {
-    check(contextualJapaneseInput('あの' + word + 'に').contains(word), 'compound: ' + word);
+  for (final word in [
+    '時間',
+    '時代',
+    '時計',
+    '時雨',
+    '時点',
+    '日記',
+    '日常',
+    '日曜日',
+    '毎日',
+    '誕生日',
+    '日本語',
+    '日付',
+    '日数'
+  ]) {
+    check(contextualJapaneseInput('あの' + word + 'に').contains(word),
+        'compound: ' + word);
   }
   check(contextualJapaneseInput('時間（とき）を').contains('とき'), 'furigana toki');
   check(contextualJapaneseInput('時間（じかん）が').contains('じかん'), 'furigana jikan');
   check(contextualJapaneseInput('一日に一度').contains(' ichinichi '), 'duration');
-  check(contextualJapaneseInput('五月一日').contains('一日'), 'calendar date');
+  check(contextualJapaneseInput('五月一日').contains('tsuitachi'), 'calendar date');
   check(contextualJapaneseInput('一日中').contains(' ichinichijuu '), 'full day');
+  for (final word in ['三日月', '四日市', '十日町', '一人称', '二人三脚', '一人前']) {
+    check(contextualJapaneseInput(word + 'に').contains(word),
+        'preserve compounding: ' + word);
+  }
+  check(contextualJapaneseInput('午後九時に').contains('kuji'), 'clock reading 9');
+  check(contextualJapaneseInput('一日に二回').contains('ichinichi'),
+      'daily frequency');
+  check(contextualJapaneseInput('二十日から').contains('hatsuka'), '20th day');
+  check(contextualJapaneseInput('二人で').contains('futari'), 'people counter');
+  check(contextualJapaneseInput('学校に通った道').contains('通った'),
+      'competing commute sense');
   check(contextualJapaneseInput('六時間だけ').contains('rokujikan'), 'hours');
   check(contextualJapaneseInput('十日に').contains('tooka'), 'tenth day');
-  check(contextualJapaneseInput('時', previous: 'あの').contains(' toki '), 'neighbor time');
-  check(contextualJapaneseInput('日', previous: 'ある').contains(' hi '), 'neighbor day');
+  check(contextualJapaneseInput('時', previous: 'あの').contains(' toki '),
+      'neighbor time');
+  check(contextualJapaneseInput('日', previous: 'ある').contains(' hi '),
+      'neighbor day');
   check(contextualJapaneseInput('田中君は').contains('田中君'), 'name');
-  check(normalizeJapaneseOutput(contextualJapaneseInput('君は')).contains('kimi wa'), 'pronoun');
-  check(contextualJapaneseInput('夢 (yeah)').contains('(yeah)'), 'backing vocal');
+  check(
+      normalizeJapaneseOutput(contextualJapaneseInput('君は'))
+          .contains('kimi wa'),
+      'pronoun');
+  check(
+      contextualJapaneseInput('夢 (yeah)').contains('(yeah)'), 'backing vocal');
   check(contextualJapaneseInput('あの日常を').contains('日常'), 'daily life compound');
   check(normalizeJapaneseOutput('  sō  !  ') == 'sou!', 'punctuation');
   print('Context, compounds, annotation and punctuation checks passed.');
@@ -40,32 +71,52 @@ Future<void> main() async {
     if (s.contains(' toki ')) return 'ano toki ni';
     throw StateError('unexpected conversion ' + s);
   }, migrateLegacy: true);
-  check(result[0].latin == 'ano toki ni' &&
-      result[0].readingVersion == japaneseReadingVersion, 'legacy migration');
-  check(result[1].latin == 'my custom pronunciation' &&
-      result[1].readingVersion == -1, 'legacy manual');
+  check(
+      result[0].latin == 'ano toki ni' &&
+          result[0].readingVersion == japaneseReadingVersion,
+      'legacy migration');
+  check(
+      result[1].latin == 'my custom pronunciation' &&
+          result[1].readingVersion == -1,
+      'legacy manual');
   check(result[2].latin == 'explicit', 'explicit manual');
-  check(result.map((c) => c.ms).join(',') == '1500,4500,6500,7500', 'preserved times');
-  check(result.map((c) => c.text).join('|') == 'あの時に|あの日に|その時は|hello', 'source text');
+  check(result.map((c) => c.ms).join(',') == '1500,4500,6500,7500',
+      'preserved times');
+  check(result.map((c) => c.text).join('|') == 'あの時に|あの日に|その時は|hello',
+      'source text');
   check(!needsJapaneseMigration(result), 'versioned cache not repeated');
   final roundtrip = result.map((c) => Cue.fromJson(c.json())).toList();
-  final edit = edited(roundtrip, 'manual replacement\nmy custom pronunciation\nexplicit\nhello', false);
+  final edit = edited(roundtrip,
+      'manual replacement\nmy custom pronunciation\nexplicit\nhello', false);
   check(edit[0].readingVersion == -1, 'manual edit tagged');
-  final reread = await readJapaneseCues(edit, (_) async => 'wrong', migrateLegacy: true);
+  final reread =
+      await readJapaneseCues(edit, (_) async => 'wrong', migrateLegacy: true);
   check(reread[0].latin == 'manual replacement', 'manual reading preserved');
 
   final close = [Cue('あの', 1000), Cue('時', 4000)];
   final far = [Cue('あの', 1000), Cue('時', 10000)];
   final saw = <String>[];
-  Future<String> convert(String s) async { saw.add(s); return 'reading'; }
+  Future<String> convert(String s) async {
+    saw.add(s);
+    return 'reading';
+  }
+
   await readJapaneseCues(close, convert);
   check(saw.last.contains(' toki '), 'near context');
   saw.clear();
   await readJapaneseCues(far, convert);
   check(saw.last == '時', 'distant context ignored');
   final old = [Cue('あの時に', 1500, 'ano ji ni')];
-  await readJapaneseCues(old, (_) async => throw StateError('offline'), migrateLegacy: true);
-  check(old.single.latin == 'ano ji ni' && old.single.readingVersion == null, 'failed conversion preserves cache');
+  await readJapaneseCues(old, (_) async => throw StateError('offline'),
+      migrateLegacy: true);
+  check(old.single.latin == 'ano ji ni' && old.single.readingVersion == null,
+      'failed conversion preserves cache');
+  final fallback = [Cue('あの時に', 2000)];
+  await readJapaneseCues(
+      fallback, (_) async => throw StateError('new path failed'),
+      legacyConvert: (_) async => 'ano toki ni');
+  check(fallback.single.latin == 'ano toki ni' && fallback.single.ms == 2000,
+      'fresh conversion safely falls back to original dictionary');
   print('Cache, timing, manual edit and context-range checks passed.');
 
   print('All pure context and cache checks passed.');
