@@ -128,7 +128,7 @@ String _pronoun(String text) {
 // The dictionary still handles compounds, counters, names and unknown words.
 // Only grammatical heads are rewritten, never all occurrences of a kanji.
 String contextualJapaneseInput(String input, {String previous = '', String next = ''}) {
-  var text = _gloss.replaceAllMapped(input.trim(), (m) => ' ' + m[1]! + ' ');
+  var text = input.trim().replaceAllMapped(_gloss, (m) => ' ' + m[1]! + ' ');
   text = _lexical(text);
   text = _pronoun(text);
   text = text.replaceAllMapped(
