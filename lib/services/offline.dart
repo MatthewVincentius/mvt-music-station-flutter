@@ -49,6 +49,50 @@ class Offline {
     changes.value++;
   }
 
+  /// Import a user-selected audio file into the same offline library used
+  /// for native playback and AI Sync; the source file is never modified.
+  static const supportedAudioExtensions = <String>[
+    'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'webm',
+  ];
+
+  static Future<File> importAudio(TrackItem t, File source) async {
+    final key = t.trackKey;
+    if (!busy.add(key)) throw StateError('busy');
+    changes.value++;
+    File? part;
+    try {
+      final local = await find(key);
+      if (local != null) return local;
+      final ext = source.uri.pathSegments.last.split('.').last.toLowerCase();
+      if (!supportedAudioExtensions.contains(ext)) {
+        throw StateError('unsupported audio');
+      }
+      final bytes = await source.length();
+      if (bytes <= 0) throw StateError('empty audio');
+      final name = '${sha256.convert(utf8.encode(key))}.$ext';
+      final path = '${(await folder()).path}/$name';
+      part = File('$path.part');
+      await source.copy(part.path);
+      if (await part.length() != bytes) throw StateError('incomplete');
+      final file = await part.rename(path);
+      try {
+        await (await DbService.db).insert('downloads', {
+          'id': key,
+          'file': name,
+          'track': jsonEncode(t.toMap()),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      } catch (_) {
+        await file.delete();
+        rethrow;
+      }
+      return file;
+    } finally {
+      busy.remove(key);
+      changes.value++;
+      if (part != null && await part.exists()) await part.delete();
+    }
+  }
+
   static Future<File> save(TrackItem t) async {
     final key = t.trackKey;
     if (!busy.add(key)) throw StateError('busy');

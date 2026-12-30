@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../services/audio_service.dart';
@@ -167,17 +170,47 @@ class _Tools extends State<SongTools>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  Future<void> importAudio({bool sync = false}) async {
+    final song = widget.song;
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        dialogTitle: tr('Pilih file audio yang kamu miliki untuk lagu ini',
+            'Select your own audio file for this track'),
+        type: FileType.custom,
+        allowedExtensions: Offline.supportedAudioExtensions,
+      );
+      if (!mounted || picked == null || picked.files.isEmpty) return;
+      final path = picked.files.single.path;
+      if (path == null || !widget.active || id != song.trackKey) return;
+      await Offline.importAudio(song, File(path));
+      if (!mounted || id != song.trackKey) return;
+      setState(() => saved = true);
+      if (sync && widget.active && foreground && open &&
+          widget.player.currentTrack?.trackKey == id) {
+        await load(ai: true);
+      } else {
+        message(tr('Audio lokal tersimpan. AI Sync siap digunakan.',
+            'Local audio saved. AI Sync is ready.'));
+      }
+    } catch (_) {
+      if (mounted) message(tr('File audio lokal gagal diimpor.',
+          'Unable to import the local audio file.'));
+    }
+  }
+
   Future<void> download() async {
     try {
       await Offline.save(widget.song);
     } catch (_) {
-      if (mounted)
-        message(
-          tr(
-            'Unduhan tidak tersedia untuk lagu ini.',
-            'Download unavailable for this track.',
-          ),
-        );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr('Unduhan tidak tersedia untuk lagu ini.',
+            'Download unavailable for this track.')),
+        action: SnackBarAction(
+          label: tr('Impor audio', 'Import audio'),
+          onPressed: () => importAudio(),
+        ),
+      ));
     }
   }
 
@@ -304,14 +337,9 @@ class _Tools extends State<SongTools>
                 child: Text(original ? 'Latin' : 'Original'),
               ),
               TextButton(
-                onPressed: () => saved
+                onPressed: busy ? null : () => saved
                     ? load(ai: true)
-                    : message(
-                        tr(
-                          'Unduh lagu terlebih dahulu.',
-                          'Download the song first.',
-                        ),
-                      ),
+                    : importAudio(sync: true),
                 child: const Text('AI Sync'),
               ),
             ],

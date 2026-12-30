@@ -109,6 +109,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
   ScrollPhysics get _scroll => MusicScrollPhysics(_speed, parent: const AlwaysScrollableScrollPhysics());
   int _tab = 0;
   bool _showSplash = true;
+  double? _seekPreviewMs;
+  String? _seekPreviewKey;
 
   static const List<String> _moods = ['Semua', 'Relax', 'Feel good', 'Energize', 'Chill', 'J-Pop', 'Pop'];
   String _selectedMood = 'Semua';
@@ -1080,7 +1082,10 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
     final cur = _audio.currentTrack;
     final liked = cur != null && _likedKeys.contains(cur.trackKey);
     final durMs = _audio.duration.inMilliseconds.clamp(1, 1 << 31).toDouble();
-    final posMs = _audio.position.inMilliseconds.clamp(0, durMs.toInt()).toDouble();
+    final preview = _seekPreviewKey == cur?.trackKey ? _seekPreviewMs : null;
+    final posMs = (preview ?? _audio.position.inMilliseconds.toDouble())
+        .clamp(0.0, durMs).toDouble();
+    final canSeek = cur != null && !_audio.isLoading && _audio.duration > Duration.zero;
 
     return ListView(
       physics: _scroll, key: ValueKey(_speed),
@@ -1196,15 +1201,31 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
               ],
               const SizedBox(height: 10),
               Slider(
+                key: ValueKey(cur?.trackKey),
                 value: posMs,
                 max: durMs,
                 activeColor: _palette.c1,
-                onChanged: _audio.isLoading ? null : (v) => _audio.seek(Duration(milliseconds: v.round())),
+                onChangeStart: canSeek ? (v) => setState(() {
+                  _seekPreviewKey = cur?.trackKey;
+                  _seekPreviewMs = v;
+                }) : null,
+                onChanged: canSeek ? (v) => setState(() {
+                  _seekPreviewKey = cur?.trackKey;
+                  _seekPreviewMs = v;
+                }) : null,
+                onChangeEnd: canSeek ? (v) {
+                  final sameTrack = _seekPreviewKey == _audio.currentTrack?.trackKey;
+                  setState(() {
+                    _seekPreviewKey = null;
+                    _seekPreviewMs = null;
+                  });
+                  if (sameTrack) _audio.seek(Duration(milliseconds: v.round()));
+                } : null,
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(_fmt(_audio.position), style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+                  Text(_fmt(Duration(milliseconds: posMs.round())), style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
                   Text(_fmt(_audio.duration), style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
                 ],
               ),

@@ -101,15 +101,18 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> onTaskRemoved() async {
-    // Biarkan audio tetap berjalan di background saat aplikasi ditutup dari Recents (bukan End Task).
+    // Android invokes this when the user removes the activity's task
+    // from Recents, not on Home, screen lock, or app switching.
+    await stop();
   }
 
   @override
   Future<void> stop() async {
-    final c = _controller;
-    if (c != null && c.isPlaying) {
-      await c.togglePlay();
+    try {
+      await _controller?.stopAndClearAll();
+    } finally {
+      // Publish idle to release the foreground service and notification.
+      await super.stop();
     }
-    await super.stop();
   }
 }

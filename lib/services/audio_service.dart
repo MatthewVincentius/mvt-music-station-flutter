@@ -499,7 +499,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
   /// Stop current playback and clear the entire queue (used by swipe-to-dismiss Mini-Player).
   Future<void> stopAndClearAll() async {
+    // Cancel startup, buffering and pending resolver callbacks before stopping.
+    // _invalidate also unloads the previous WebView.
     _invalidate();
+    _useNative = false;
     queue.clear();
     currentIndex = -1;
     isPlaying = false;
@@ -507,12 +510,12 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     position = Duration.zero;
     duration = Duration.zero;
     errorMessage = null;
-    if (_useNative) {
-      await _player.stop();
-    } else if (_iframeReady) {
-      await webViewController?.runJavaScript('window.mvtPause();');
-    }
+    engineLabel = 'IDLE';
     notifyListeners();
+    // Stop unconditionally: a native setAudioSource may still be pending.
+    try {
+      await _player.stop().timeout(const Duration(seconds: 2));
+    } catch (_) {}
   }
 
   Future<bool> _refillQueueIfNeeded(TrackItem seed, {bool force = false}) async {
@@ -520,6 +523,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     final remaining = queue.length - currentIndex - 1;
     if (!force && remaining > 1) return false;
 
+    final request = _request;
     _isRefillingQueue = true;
     try {
       final vid = seed.youtubeId.isNotEmpty
@@ -549,6 +553,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       }
 
       // 2) Fallback: Search only if radio returned < 3 tracks (parity with Desktop)
+      if (!_attempt.current(request)) return false;
       if (added.length < 3) {
         final rawClean = seed.artist
             .replaceAll(' - Topic', '')
@@ -578,6 +583,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         } catch (_) {}
       }
 
+      if (!_attempt.current(request)) return false;
       if (added.isNotEmpty) {
         queue.addAll(added);
         notifyListeners();

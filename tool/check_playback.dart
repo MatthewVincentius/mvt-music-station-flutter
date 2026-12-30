@@ -72,5 +72,20 @@ Future<void> main() async {
   await Future<void>.delayed(const Duration(milliseconds: 15));
   check(extra == 0, 'do not waste network on quick start');
   a.cancel();
-  print('7 playback checks passed');
+  // Removing the app task must also cancel a pending startup so a late
+  // provider response cannot restart audio after the user closes the app.
+  final pendingStop = Completer<String?>();
+  final stopped = a.trySources<String>(
+    begin(),
+    [() => pendingStop.future],
+    (v) async {
+      calls.add(v);
+      return true;
+    },
+  );
+  a.cancel();
+  pendingStop.complete('after task removed');
+  check(!await stopped && !a.waiting && !calls.contains('after task removed'),
+      'task removal cancels pending startup');
+  print('8 playback checks passed');
 }
