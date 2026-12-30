@@ -1520,7 +1520,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.1.0',
+                              'v2.1.1',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),

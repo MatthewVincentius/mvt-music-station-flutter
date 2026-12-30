@@ -4,14 +4,26 @@
 
 Pemutar musik untuk Android dan iOS dengan antrean, kontrol media layar kunci, koleksi offline, dan lirik yang dapat disunting.
 
-[Unduhan](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/latest) · [Catatan versi](CHANGELOG.md) · [Desktop](https://github.com/MatthewVincentius/mvt-music-station-desktop)
+[Unduh Android 2.1.1](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.1/MVT-Music-Station-Android-v2.1.1.apk) · [Semua versi](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases) · [Catatan versi](CHANGELOG.md) · [Desktop](https://github.com/MatthewVincentius/mvt-music-station-desktop)
 
-## Instalasi
+## Unduhan & instalasi
 
-| Platform | Paket | Persyaratan |
+| Pengguna | Paket | Keterangan |
 | --- | --- | --- |
-| Android | [MVT-Music-Station.apk](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station.apk) | Android 7 atau lebih baru. Buka APK dari halaman Releases. |
-| iOS | [MVT-Music-Station-iOS-unsigned.ipa](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station-iOS-unsigned.ipa) | iOS 15 atau lebih baru. Tanda tangani dengan identitas Apple dan profil provisioning yang sesuai sebelum memasang. |
+| **Android — pengguna baru** | [MVT Music Station 2.1.1 (APK)](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.1/MVT-Music-Station-Android-v2.1.1.apk) | **Direkomendasikan.** Android 7 atau lebih baru, ditandatangani dengan sertifikat rilis permanen. |
+| Android — instalasi lama 2.1.0 | [APK lama 2.1.0](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station.apk) | Arsip untuk pengguna lama. Baca peringatan migrasi di bawah sebelum menukar aplikasi. |
+| iOS — sideload | [IPA 2.1.0 (unsigned)](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station-iOS-unsigned.ipa) | iOS 15 atau lebih baru; harus ditandatangani dengan identitas Apple dan profil provisioning yang sesuai. Belum ada IPA 2.1.1. |
+
+> **Penting untuk pengguna Android 2.1.0:** APK lama menggunakan sertifikat debug yang berbeda. Android tidak mengizinkan APK 2.1.1 dipasang menimpa instalasi 2.1.0 tersebut. Jangan hapus aplikasi lama atau data aplikasi apabila ingin mempertahankan pustaka, riwayat, playlist, favorit, lirik manual, pengaturan, atau unduhan offline.
+>
+> Aplikasi 2.1.0 belum memiliki fitur ekspor/impor cadangan penuh yang terverifikasi. Simpan file audio asli yang masih Anda miliki di luar aplikasi dan catat/salin informasi penting terlebih dahulu. Jika data lama penting, tetap gunakan instalasi lama sampai Anda mempunyai cadangan yang benar-benar dapat dipulihkan. Instalasi bersih hanya untuk pengguna yang siap kehilangan data lokal lama. Tidak ada jaminan data lama dipulihkan oleh Android.
+>
+> **English:** 2.1.1 starts a permanent release-signing chain. It cannot replace the older debug-signed 2.1.0 installation in place. Keep the old installation if you need its local data; uninstalling may delete app data and offline downloads. No verified full backup/import feature exists in 2.1.0.
+
+APK 2.1.1 menggunakan package ID yang sama (com.mvt.musicstation.mvt_music_station). Rilis setelah 2.1.1 diharuskan memakai sertifikat rilis yang sama agar pembaruan selanjutnya dapat dipasang tanpa penghapusan data, selama Android mendukung versi dan instalasi tersebut.
+
+- [Checksum SHA-256 unduhan Android 2.1.1](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.1/SHA256SUMS.txt)
+- SHA-256 sertifikat rilis Android permanen: b1030e81eaf1f2289458c438fbe65db30f85737a3e59ac5189531581d73c7d92.
 
 ## Mendengarkan musik
 
@@ -29,11 +41,13 @@ Pilih **Lirik** untuk mencari teks dan penanda waktu melalui LRCLIB. Tampilan La
 
 ## Pengembangan
 
-Gunakan Flutter stable dan Java 17 untuk Android. Build iOS memerlukan macOS dan Xcode. [Workflow build](.github/workflows/build.yml) membangkitkan proyek platform, memasang dependensi, menyiapkan layanan audio dan integrasi Android, lalu membuat APK serta IPA tanpa tanda tangan. Gunakan **Actions → Build MVT Music Station → Run workflow** untuk mengulang build dari branch yang dipilih.
+Gunakan Flutter stable dan Java 17 untuk Android. Build iOS memerlukan macOS dan Xcode. Push menjalankan pengujian; [workflow build](.github/workflows/build.yml) hanya menghasilkan APK distribusi bertanda tangan permanen melalui **Actions → Build MVT Music Station → Run workflow → android_release**. Workflow memverifikasi sertifikat, package, versi, dan checksum; tidak otomatis menimpa atau menerbitkan GitHub Release. Pemilik repository menerbitkan hanya APK terverifikasi pada tag baru. IPA unsigned dapat diminta secara terpisah dengan ios_unsigned.
+
+Jangan commit keystore atau password. Pemilik harus menyimpan backup terenkripsi dari kunci rilis yang sama; mengganti kunci akan memutus kompatibilitas update Android.
 
 SQLite menyimpan pustaka dan teks lirik. File audio berada di direktori data aplikasi. Menghapus data aplikasi dapat menghapus unduhan. Jangan sertakan cookie atau token akun dalam laporan masalah.
 ## Pengujian dan atribusi
 
 Jalankan `dart tool/check_cues.dart` untuk menguji penanda waktu, koreksi pelafalan, pembuka versi live, lirik manual, dan penolakan hasil yang tidak cocok.
 
-Tampilan Jepang menggunakan Kuroshiro dan Kuromoji. Aksara lain menggunakan tabel [AnyAscii 0.3.3](https://github.com/anyascii/anyascii) dengan [lisensi ISC](assets/transliteration/LICENSE). Transliterasi membantu pembacaan dan tidak menerjemahkan makna teks.
+Tampilan Jepang menggunakan Kuroshiro dan Kuromoji. Aksara lain menggunakan tabel [AnyAscii 0.3.3](https://github.com/anyascii/anyascii) dengan [lisensi ISC](assets/transliteration/LICENSE). Transliterasi membantu pembacaan dan tidak menerjemahkan makna teks. Pengujian konteks, preservasi lirik manual, dan korpus 200 contoh sintetis dapat dijalankan dengan dart tool/check_japanese_context.dart dan dart tool/check_japanese_readings.dart. Hasil pelafalan semua rekaman tidak dijamin; Android tidak mengubah pembacaan ambigu berdasarkan transkripsi tanpa bukti fonetik independen.
