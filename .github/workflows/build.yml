@@ -41,6 +41,13 @@ jobs:
       - name: Check lyric parsing and alignment
         run: dart tool/check_cues.dart
 
+      - name: Use the Flutter NDK for Whisper
+        run: |
+          # The plugin pins r27. Use the same r28c toolchain as the app.
+          gradle="$HOME/.pub-cache/hosted/pub.dev/whisper_flutter_new-1.0.1/android/build.gradle"
+          sed -i 's/ndkVersion "27.0.11902837"/ndkVersion "28.2.13676358"/' "$gradle"
+          grep -F 'ndkVersion "28.2.13676358"' "$gradle"
+
       - name: Generate Android launcher icon
         run: dart run flutter_launcher_icons
 

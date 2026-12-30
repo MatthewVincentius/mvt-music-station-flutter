@@ -59,10 +59,8 @@ Future<List<Cue>> readings(List<Cue> lines) async {
   for (final c in lines) {
     if (c.text != c.latin || c.text.isEmpty) continue;
     try {
-      c.latin = await k.convert(
-        c.text,
-        to: ConvertTo.romaji,
-        mode: ConvertMode.spaced,
+      c.latin = expandVowels(
+        await k.convert(c.text, to: ConvertTo.romaji, mode: ConvertMode.spaced),
       );
     } catch (_) {
       c.latin = c.text;

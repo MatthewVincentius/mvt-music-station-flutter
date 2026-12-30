@@ -94,3 +94,11 @@ List<Cue> alignCues(List<Cue> base, List<Cue> heard) {
     );
   });
 }
+
+// Match the ASCII long-vowel notation used by the desktop lyric editor.
+String expandVowels(String text) => text
+    .replaceAll('\u014d', 'ou')
+    .replaceAll('\u016b', 'uu')
+    .replaceAll('\u0101', 'aa')
+    .replaceAll('\u012b', 'ii')
+    .replaceAll('\u0113', 'ee');

@@ -28,5 +28,9 @@ void main() {
     refused = true;
   }
   check(refused && base.first.ms == 1250, 'no false match');
-  print('5 lyric checks passed');
+  check(
+    expandVowels('minna mo s\u014d nara ii na') == 'minna mo sou nara ii na',
+    'long vowels',
+  );
+  print('6 lyric checks passed');
 }
