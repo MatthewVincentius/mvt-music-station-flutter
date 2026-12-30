@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'cues.dart';
 import 'lyrics_match.dart';
 import 'japanese_readings.dart';
+import 'japanese_dictionary.dart';
 export 'cues.dart';
 
 import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
