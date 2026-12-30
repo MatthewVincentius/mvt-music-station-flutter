@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../services/audio_service.dart';
@@ -170,47 +167,29 @@ class _Tools extends State<SongTools>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Future<void> importAudio({bool sync = false}) async {
+  Future<void> download() async {
     final song = widget.song;
     try {
-      final picked = await FilePicker.platform.pickFiles(
-        dialogTitle: tr('Pilih file audio yang kamu miliki untuk lagu ini',
-            'Select your own audio file for this track'),
-        type: FileType.custom,
-        allowedExtensions: Offline.supportedAudioExtensions,
-      );
-      if (!mounted || picked == null || picked.files.isEmpty) return;
-      final path = picked.files.single.path;
-      if (path == null || !widget.active || id != song.trackKey) return;
-      await Offline.importAudio(song, File(path));
-      if (!mounted || id != song.trackKey) return;
-      setState(() => saved = true);
-      if (sync && widget.active && foreground && open &&
-          widget.player.currentTrack?.trackKey == id) {
-        await load(ai: true);
+      // Desktop saves the complete local playback file rather than resolving
+      // the same recording twice. Use an already available file first.
+      final source = await widget.player.localAudioFor(song);
+      if (source != null) {
+        await Offline.importAudio(song, source);
       } else {
-        message(tr('Audio lokal tersimpan. AI Sync siap digunakan.',
-            'Local audio saved. AI Sync is ready.'));
+        // Preserve the existing offline workflow for available sources.
+        await Offline.save(song);
+      }
+      if (mounted && id == song.trackKey) {
+        setState(() => saved = true);
+        message(tr('Tersimpan di Offline.', 'Saved to Offline.'));
       }
     } catch (_) {
-      if (mounted) message(tr('File audio lokal gagal diimpor.',
-          'Unable to import the local audio file.'));
-    }
-  }
-
-  Future<void> download() async {
-    try {
-      await Offline.save(widget.song);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(tr('Unduhan tidak tersedia untuk lagu ini.',
-            'Download unavailable for this track.')),
-        action: SnackBarAction(
-          label: tr('Impor audio', 'Import audio'),
-          onPressed: () => importAudio(),
-        ),
-      ));
+      if (mounted && id == song.trackKey) {
+        message(tr(
+          'Audio lengkap belum tersedia untuk disimpan.',
+          'A complete audio file is not available to save.',
+        ));
+      }
     }
   }
 
@@ -228,8 +207,18 @@ class _Tools extends State<SongTools>
       open = true;
     });
     try {
+      final localAudio =
+          ai ? await widget.player.localAudioFor(widget.song) : null;
+      if (!active()) return;
+      if (ai && localAudio == null) {
+        message(tr(
+          'AI Sync membutuhkan audio lengkap yang sudah tersedia secara lokal.',
+          'AI Sync needs a complete audio file available locally.',
+        ));
+        return;
+      }
       final result = ai
-          ? await analyze(widget.song, rows, active)
+          ? await analyze(widget.song, rows, active, localAudio: localAudio)
           : await lyricsFor(widget.song);
       if (!active()) return;
       if (ai) await storeLyrics(id, result);
@@ -337,9 +326,7 @@ class _Tools extends State<SongTools>
                 child: Text(original ? 'Latin' : 'Original'),
               ),
               TextButton(
-                onPressed: busy ? null : () => saved
-                    ? load(ai: true)
-                    : importAudio(sync: true),
+                onPressed: busy ? null : () => load(ai: true),
                 child: const Text('AI Sync'),
               ),
             ],
@@ -349,8 +336,8 @@ class _Tools extends State<SongTools>
         if (open && !loading && rows.isEmpty)
           Text(
             tr(
-              'Gunakan Edit untuk menulis lirik atau AI Sync untuk menganalisis unduhan.',
-              'Use Edit to enter lyrics or AI Sync to analyze a download.',
+              'Gunakan Edit untuk menulis lirik atau AI Sync untuk menganalisis audio lokal.',
+              'Use Edit to enter lyrics or AI Sync to analyze local audio.',
             ),
           ),
         if (open && rows.isNotEmpty)

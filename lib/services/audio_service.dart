@@ -6,6 +6,7 @@ import 'offline.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:io';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Colors;
@@ -907,6 +908,19 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     } catch (_) {
       _fail(id);
     }
+  }
+
+  /// Return a complete file that already exists in our local audio library
+  /// or playback cache. This never resolves or downloads a new stream.
+  Future<File?> localAudioFor(TrackItem track) async {
+    final current = currentTrack;
+    final resolved = current?.trackKey == track.trackKey ? current! : track;
+    final vid = resolved.youtubeId.isNotEmpty
+        ? resolved.youtubeId
+        : (resolved.trackKey.startsWith('yt:')
+            ? resolved.trackKey.substring(3)
+            : '');
+    return _cache.findForLocalUse(track.trackKey, vid, Offline.find);
   }
 
   Future<void> retry() async {

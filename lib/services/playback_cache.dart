@@ -46,6 +46,19 @@ class PlaybackCache {
     return null;
   }
 
+  /// Look only for existing complete audio files. No network transfer is
+  /// started by saving or analysing a file already present on this device.
+  Future<File?> findForLocalUse(
+    String trackKey,
+    String videoId,
+    Future<File?> Function(String) findSaved,
+  ) async {
+    final saved = await findSaved(trackKey);
+    if (saved != null) return saved;
+    if (videoId.isEmpty) return null;
+    return find(videoId);
+  }
+
   Future<File?> fetch(String key, Uri uri, Map<String, String> headers) {
     if (!_valid.hasMatch(key) || uri.path.endsWith('.m3u8'))
       return Future.value(null);

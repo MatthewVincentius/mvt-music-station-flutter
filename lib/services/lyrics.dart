@@ -117,15 +117,22 @@ bool _running = false;
 Future<List<Cue>> analyze(
   TrackItem t,
   List<Cue> base,
-  bool Function() active,
-) async {
+  bool Function() active, {
+  File? localAudio,
+}) async {
   if (_running) throw StateError('busy');
   _running = true;
   Directory? tmp;
   try {
-    final source = await Offline.find(t.trackKey);
-    if (source == null) throw StateError('offline');
+    final source = localAudio ?? await Offline.find(t.trackKey);
+    if (source == null || !await source.exists() || await source.length() == 0) {
+      throw StateError('offline');
+    }
+    if (!active()) throw StateError('cancelled');
     tmp = await (await getTemporaryDirectory()).createTemp('mvt-');
+    // Snapshot the complete local file so cache eviction or a track switch
+    // cannot replace the source halfway through analysis.
+    final stableAudio = await source.copy('${tmp.path}/input.audio');
     final wav = tmp.path + '/voice.wav';
     final whisper = Whisper(
       model: WhisperModel.tiny,
@@ -138,7 +145,7 @@ Future<List<Cue>> analyze(
         '-ss',
         '$start',
         '-i',
-        source.path,
+        stableAudio.path,
         '-t',
         '30',
         '-vn',

@@ -56,6 +56,25 @@ Future<void> main() async {
       (await again.find('A'))?.path == first.first!.path && calls == 1,
       'warm replay',
     );
+    final saved = File('${root.path}/saved.wav');
+    await saved.writeAsBytes(List.filled(16000, 7));
+    check(
+      (await cache.findForLocalUse('track:A', 'A', (key) async {
+        check(key == 'track:A', 'offline identity');
+        return saved;
+      }))?.path == saved.path && calls == 1,
+      'prefer saved offline source without network',
+    );
+    check(
+      (await cache.findForLocalUse('track:A', 'A', (_) async => null))?.path ==
+          first.first!.path && calls == 1,
+      'reuse complete playback cache without network',
+    );
+    check(
+      await cache.findForLocalUse('track:missing', 'missing', (_) async => null)
+          == null && calls == 1,
+      'no stream resolution for missing local source',
+    );
     var denied = false;
     try {
       await cache.fetch('B', url('/reject'), {});
@@ -87,7 +106,7 @@ Future<void> main() async {
       !await root.list(recursive: true).any((f) => f.path.endsWith('.part')),
       'no partial files',
     );
-    print('9 cache checks passed');
+    print('12 cache checks passed');
   } finally {
     await server.close(force: true);
     await root.delete(recursive: true);
