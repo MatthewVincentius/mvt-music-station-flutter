@@ -77,22 +77,31 @@ class MvtAudioController extends ChangeNotifier {
     final selected = playing?.trackKey==track.trackKey ? playing! : track;
     final request = _request;
     final stream = playing?.trackKey==track.trackKey ? _playingStream : null;
-    File? local;
-    try {
-      local=await localAudioFor(selected);
-    } on RejectedAudio catch(e) {
-      if(e.status==401 || e.status==403) throw OfflineFailure('denied',e.status);
-      throw OfflineFailure('http',e.status);
-    }
-    if(local!=null){
-      await Offline.importAudio(selected,local);
-      return;
-    }
-    if(request==_request && currentTrack?.trackKey==track.trackKey &&
-       errorMessage!=null && issue==PlaybackIssue.denied){
-      throw const OfflineFailure('restricted');
-    }
-    await Offline.save(selected,playing:stream);
+    final denied = errorMessage!=null && issue==PlaybackIssue.denied &&
+        playing?.trackKey==track.trackKey;
+    final key = selected.trackKey;
+    final vid = selected.youtubeId.isNotEmpty ? selected.youtubeId :
+        (key.startsWith('yt:') ? key.substring(3) : '');
+    return Offline.enqueue(key, () async {
+      File? local;
+      try {
+        local=await _cache.forDownload(vid, () =>
+            _cache.findForLocalUse(key, vid, (_) async => null));
+      } on RejectedAudio catch(e) {
+        if(e.status==401 || e.status==403) throw OfflineFailure('denied',e.status);
+        throw OfflineFailure('http',e.status);
+      }
+      if(local!=null){
+        await Offline.importAudio(selected,local);
+        return;
+      }
+      if(denied || (request==_request && currentTrack?.trackKey==track.trackKey &&
+         errorMessage!=null && issue==PlaybackIssue.denied)){
+        throw const OfflineFailure('restricted');
+      }
+      final active = currentTrack?.trackKey == key ? _playingStream : null;
+      await Offline.save(selected, playing: active ?? stream);
+    });
   }
 
   PlaybackIssue issue = PlaybackIssue.start;

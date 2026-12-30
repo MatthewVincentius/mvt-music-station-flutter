@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'download_queue.dart';
 import 'dart:io';
 import 'dart:convert';
 
@@ -20,6 +22,62 @@ class OfflineFailure implements Exception {
 
 
 class Offline {
+  static final _queue = DownloadQueue();
+  static final progress = ValueNotifier<Map<String,int>>({});
+  static void _update(String key, int? value) {
+    final next = {...progress.value};
+    if (value == null) { next.remove(key); } else { next[key] = value; }
+    progress.value = next;
+  }
+  static Future<void> enqueue(String key, Future<void> Function() work) =>
+      _queue.run(key, work, (v) => _update(key, v));
+
+  static final _artQueue = DownloadQueue();
+  static final _covers = <String,Future<File?>>{};
+  static Future<File?> cover(TrackItem t) => _covers.putIfAbsent(t.trackKey,
+      () => _queuedCover(t).catchError((Object _) => null)
+          .whenComplete(() => _covers.remove(t.trackKey)));
+
+  static Future<File?> _queuedCover(TrackItem t) async {
+    final local = await _image(t.trackKey);
+    if (await local.exists()) return local;
+    File? result;
+    await _artQueue.run(t.trackKey, () async {
+      result = await _loadCover(t);
+    }, (_) {});
+    return result;
+  }
+
+  static Future<File> _image(String key) async =>
+      File('${(await folder()).path}/${sha256.convert(utf8.encode(key))}.cover');
+
+  static Future<File?> _loadCover(TrackItem t) async {
+    final file = await _image(t.trackKey);
+    if (await file.exists()) return file;
+    final url = Uri.tryParse(t.thumbnail.isNotEmpty ? t.thumbnail :
+        (RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(t.youtubeId)
+          ? 'https://i.ytimg.com/vi/${t.youtubeId}/mqdefault.jpg' : ''));
+    if (url == null || url.scheme != 'https' || url.host.isEmpty) return null;
+    final client = http.Client();
+    final tmp = File('${file.path}.part');
+    try {
+      final r = await client.send(http.Request('GET', url))
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200 || !(r.headers['content-type'] ?? '').startsWith('image/')) return null;
+      var n = 0;
+      await r.stream.timeout(const Duration(seconds: 8)).map((chunk) {
+        n += chunk.length;
+        if (n > 2097152) throw const FormatException();
+        return chunk;
+      }).pipe(tmp.openWrite());
+      if (n == 0 || await find(t.trackKey) == null) return null;
+      return await tmp.rename(file.path);
+    } finally {
+      client.close();
+      if (await tmp.exists()) await tmp.delete();
+    }
+  }
+
   static final changes = ValueNotifier<int>(0);
   static final busy = <String>{};
   static Future<Directory> folder() async =>
@@ -55,6 +113,9 @@ class Offline {
       whereArgs: [key],
     );
     changes.value++;
+    try {
+      await (await _image(key)).delete();
+    } on FileSystemException {}
   }
 
   /// Import a user-selected audio file into the same offline library used
@@ -93,6 +154,7 @@ class Offline {
         await file.delete();
         rethrow;
       }
+      unawaited(cover(t));
       return file;
     } finally {
       busy.remove(key);
@@ -141,8 +203,8 @@ class Offline {
       final name = '${sha256.convert(utf8.encode(key))}.$ext';
       final path = '${(await folder()).path}/$name';
       part = File('$path.part');
-      await response.stream
-          .timeout(const Duration(seconds: 30))
+      await monitorDownload(response.stream.timeout(const Duration(seconds: 30)),
+          response.contentLength, (v) => _update(key, v))
           .pipe(part.openWrite());
       final size = await part.length();
       if (size == 0 ||
@@ -159,6 +221,7 @@ class Offline {
         await file.delete();
         rethrow;
       }
+      unawaited(cover(t));
       return file;
     } finally {
       client.close();

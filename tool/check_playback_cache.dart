@@ -1,3 +1,4 @@
+import '../lib/services/download_queue.dart';
 import 'dart:io';
 
 import '../lib/services/playback_cache.dart';
@@ -152,7 +153,26 @@ Future<void> main() async {
       states.every((s) => s == 403) && calls == before + 2,
       'denied once without fallback',
     );
-    print('17 cache/offline checks passed');
+    final pinned = cache.fetch('Pinned', url('/ok'), {});
+    final save = cache.forDownload('Pinned', () => pinned);
+    cache.cancelExcept('NextSong');
+    check(await save != null, 'switching tracks preserves the save');
+    final events = <int>[];
+    final bytes = await monitorDownload(Stream.fromIterable([[1,2],[3,4]]),
+        4, events.add).expand((x)=>x).toList();
+    check(bytes.join() == '1234' && events.join(',')=='0,50,100', 'real byte progress');
+    events.clear();
+    await monitorDownload(Stream.fromIterable([[0]]),null,events.add).drain();
+    check(events.join(',')=='0,100', 'unknown length');
+    final q=DownloadQueue();
+    final order = <String>[];
+    await Future.wait([
+      q.run('one', () async {order.add('a');await Future<void>.delayed(Duration.zero);order.add('b');}, (_){}),
+      q.run('one', () async {order.add('duplicate');}, (_){}),
+      q.run('two', () async {order.add('c');}, (_){}),
+    ]);
+    check(order.join()=='abc','no duplicate or competing saves');
+    print('21 cache/offline checks passed');
   } finally {
     await server.close(force: true);
     await root.delete(recursive: true);

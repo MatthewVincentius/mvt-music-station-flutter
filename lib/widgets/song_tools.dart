@@ -82,6 +82,7 @@ class _Library extends State<OfflineLibrary> {
         ),
       for (final t in items)
         ListTile(
+          leading: _OfflineCover(t, widget.accent, key: ValueKey(t.trackKey)),
           title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(t.artist),
           onTap: () => widget.player.playTrack(t, contextQueue: items),
@@ -92,6 +93,34 @@ class _Library extends State<OfflineLibrary> {
         ),
     ],
   );
+}
+
+class _OfflineCover extends StatefulWidget {
+  final TrackItem song;
+  final Color accent;
+  const _OfflineCover(this.song, this.accent, {super.key});
+  @override
+  State<_OfflineCover> createState() => _CoverState();
+}
+
+class _CoverState extends State<_OfflineCover> {
+  late final image = Offline.cover(widget.song);
+  @override
+  Widget build(BuildContext context) {
+    final fallback = ColoredBox(
+      color: widget.accent.withOpacity(.12),
+      child: Icon(Icons.music_note, color: widget.accent),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox.square(dimension: 42, child: FutureBuilder<File?>(
+        future: image,
+        builder: (_, snap) => snap.data == null ? fallback :
+            Image.file(snap.data!, fit: BoxFit.cover, cacheWidth: 144,
+              errorBuilder: (_, __, ___) => fallback),
+      )),
+    );
+  }
 }
 
 class SongTools extends StatefulWidget {
@@ -341,17 +370,32 @@ class _Tools extends State<SongTools>
         Wrap(
           spacing: 6,
           children: [
-            TextButton.icon(
-              onPressed: busy || saved ? null : () => download(),
-              onLongPress: busy || saved ? null : () => download(fromDevice:true),
-              icon: Icon(saved ? Icons.offline_pin : Icons.download_outlined),
-              label: Text(
-                saved
-                    ? 'Offline'
-                    : busy
-                    ? '...'
-                    : tr('Unduh', 'Download'),
-              ),
+            ValueListenableBuilder<Map<String,int>>(
+              valueListenable: Offline.progress,
+              builder: (_, values, __) {
+                final pct = values[id];
+                final working = busy || pct != null;
+                final label = switch (pct) {
+                  -2 => tr('Antrean', 'Queued'),
+                  -1 => tr('Menyiapkan?', 'Preparing?'),
+                  0 => tr('Mengunduh?', 'Downloading?'),
+                  100 => tr('Menyimpan?', 'Saving?'),
+                  null => busy ? tr('Menyimpan?', 'Saving?') :
+                      saved ? 'Offline' : tr('Unduh', 'Download'),
+                  _ => tr('Mengunduh $pct%', 'Downloading $pct%'),
+                };
+                return TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: widget.accent,
+                      disabledForegroundColor: widget.accent),
+                  onPressed: working || saved ? null : () => download(),
+                  onLongPress: working || saved ? null : () => download(fromDevice:true),
+                  icon: working ? SizedBox.square(dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: widget.accent,
+                        value: pct != null && pct > 0 && pct < 100 ? pct / 100 : null))
+                      : Icon(saved ? Icons.offline_pin : Icons.download_outlined),
+                  label: Text(label),
+                );
+              },
             ),
             TextButton(
               onPressed: () => open ? setState(cancel) : load(),

@@ -23,9 +23,19 @@ class PlaybackCache {
       Directory((await root()).path + '/mvt-playback-v1')
           .create(recursive: true);
 
+  final _saving = <String>{};
+  Future<File?> forDownload(String key, Future<File?> Function() lookup) async {
+    _saving.add(key);
+    try {
+      return await lookup();
+    } finally {
+      _saving.remove(key);
+    }
+  }
+
   void cancelExcept(String? keep) {
     for (final key in _clients.keys.toList()) {
-      if (key != keep) _clients[key]?.close(force: true);
+      if (key != keep && !_saving.contains(key)) _clients[key]?.close(force: true);
     }
   }
 
