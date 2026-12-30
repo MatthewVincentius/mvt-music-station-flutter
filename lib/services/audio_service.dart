@@ -1,3 +1,7 @@
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'playback_cache.dart';
+import 'playback_attempt.dart';
 import 'offline.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -28,9 +32,126 @@ class MvtAudioController extends ChangeNotifier {
 
   WebViewController? webViewController;
   bool _iframeReady = false;
-  bool _initializingWebView = false;
+  http.Client? _resolving;
+  void _cancelResolver() {
+    _resolving?.close();
+    _resolving = null;
+  }
+
+  final _cache = PlaybackCache(getTemporaryDirectory);
+  final _attempt = PlaybackAttempt();
+  int _request = 0;
+  int _source = 0;
+  bool _nativeReady = false;
+  Timer? _stall;
+  Completer<bool>? _firstAudio;
+
+  void _signal(bool value) {
+    final first = _firstAudio;
+    if (first != null && !first.isCompleted) first.complete(value);
+  }
+
+  void _invalidate({String? keep}) {
+    _cancelResolver();
+    _cache.cancelExcept(keep);
+    _attempt.cancel();
+    _stall?.cancel();
+    _stall = null;
+    _signal(false);
+    _source++;
+    _nativeReady = false;
+    final old = webViewController;
+    webViewController = null;
+    _iframeReady = false;
+    if (old != null) {
+      webViewReadyNotifier.value = false;
+      unawaited(old.loadRequest(Uri.parse('about:blank')).catchError((Object _) {}));
+    }
+  }
+
+  void _fail(int id) {
+    if (!_attempt.current(id)) return;
+    _invalidate();
+    _useNative = false;
+    unawaited(_player.stop().catchError((Object _) {}));
+    isLoading = false;
+    isPlaying = false;
+    errorMessage = 'Playback failed';
+    notifyListeners();
+  }
+
+  void _progress(Duration pos) {
+    if (pos <= position || (_useNative ? !_player.playing || !_nativeReady : !isPlaying)) return;
+    if (_attempt.waiting) {
+      _signal(true);
+      _attempt.started();
+      _cancelResolver();
+      isPlaying = true;
+      isLoading = false;
+    }
+    if (!isLoading) {
+      _stall?.cancel();
+      _stall = null;
+    }
+  }
+
+  void _watchBuffer() {
+    if (_attempt.waiting) return;
+    final id = _request;
+    if (isLoading) {
+      _stall ??= Timer(const Duration(seconds: 12), () => _fail(id));
+    } else {
+      _stall?.cancel();
+      _stall = null;
+    }
+  }
+
+  void _playNative(int id) {
+    final source = _source;
+    unawaited(
+      _player.play().catchError((Object e) {
+        if (source != _source || !_attempt.current(id)) return;
+        if (_attempt.waiting) {
+          _signal(false);
+        } else {
+          _fail(id);
+        }
+      }),
+    );
+  }
+
+  Future<bool> _startNative(int id, AudioSource input, String engine) async {
+    if (!_attempt.current(id)) return false;
+    final source = ++_source;
+    _useNative = true;
+    _nativeReady = false;
+    position = Duration.zero;
+    duration = Duration.zero;
+    final first = Completer<bool>();
+    _firstAudio = first;
+    try {
+      await _player.setAudioSource(input).timeout(const Duration(seconds: 4));
+      if (!_attempt.current(id)) return false;
+      await _player.setVolume(volume).timeout(const Duration(seconds: 1));
+      if (!_attempt.current(id)) return false;
+      engineLabel = engine;
+      _nativeReady = true;
+      _playNative(id);
+      if (await first.future.timeout(const Duration(seconds: 3))) return true;
+    } catch (_) {}
+    if (_attempt.current(id) && source == _source) {
+      _source++;
+      _nativeReady = false;
+      _useNative = false;
+      try {
+        await _player.stop().timeout(const Duration(seconds: 1));
+      } catch (_) {}
+    }
+    return false;
+  }
+
   bool _isRefillingQueue = false;
-  String? _pendingVideoId;
+
 
   List<TrackItem> queue = [];
   int currentIndex = -1;
@@ -85,9 +206,23 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   void _initNativeListeners() {
+    _player.playbackEventStream.listen(
+      (_) {},
+      onError: (Object error) {
+        if (!_useNative || !_nativeReady) return;
+        if (_attempt.waiting) {
+          _signal(false);
+        } else {
+          _fail(_request);
+        }
+      },
+    );
     _player.playerStateStream.listen((st) {
-      if (!_useNative) return;
+      if (!_useNative || !_attempt.current(_request)) return;
+      if (_attempt.waiting) return;
       if (st.processingState == ProcessingState.completed) {
+        _stall?.cancel();
+        _stall = null;
         isPlaying = false;
         isLoading = false;
         notifyListeners();
@@ -95,19 +230,23 @@ class MvtAudioController extends ChangeNotifier {
         return;
       }
       isPlaying = st.playing;
-      isLoading = st.processingState == ProcessingState.loading ||
+      isLoading =
+          st.processingState == ProcessingState.loading ||
           st.processingState == ProcessingState.buffering;
+      _watchBuffer();
       if (isPlaying) errorMessage = null;
       notifyListeners();
     });
     _player.positionStream.listen((pos) {
-      if (!_useNative) return;
+      if (!_useNative || !_attempt.current(_request)) return;
+      if (!_nativeReady) return;
+      _progress(pos);
       position = pos;
       _maybeReportHistory(currentTrack, position, duration);
       notifyListeners();
     });
     _player.durationStream.listen((dur) {
-      if (!_useNative) return;
+      if (!_useNative || !_attempt.current(_request)) return;
       if (dur != null && dur > Duration.zero) {
         duration = dur;
         notifyListeners();
@@ -128,9 +267,7 @@ class MvtAudioController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _ensureWebViewReady(String initialVideoId) async {
-    if (webViewController != null || _initializingWebView) return;
-    _initializingWebView = true;
+  Future<void> _ensureWebViewReady(String initialVideoId, int id) async {
 
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -138,7 +275,7 @@ class MvtAudioController extends ChangeNotifier {
       ..addJavaScriptChannel(
         'MvtBridge',
         onMessageReceived: (JavaScriptMessage msg) {
-          _handleJsMessage(msg.message);
+          if(_attempt.current(id)) _handleJsMessage(msg.message);
         },
       );
 
@@ -147,13 +284,14 @@ class MvtAudioController extends ChangeNotifier {
       await androidCtrl.setMediaPlaybackRequiresUserGesture(false);
     }
 
+    if(!_attempt.current(id))return;
+    webViewController=ctrl;
+    webViewReadyNotifier.value=true;
     await ctrl.loadHtmlString(
       _buildMinimalHtml(initialVideoId),
       baseUrl: 'https://www.youtube-nocookie.com',
     );
-    webViewController = ctrl;
-    webViewReadyNotifier.value = true;
-    _initializingWebView = false;
+
   }
 
   String _buildMinimalHtml(String vid) {
@@ -242,16 +380,12 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       final type = data['t'] as String?;
       if (type == 'ready') {
         _iframeReady = true;
-        final pending = _pendingVideoId;
-        if (pending != null && pending.isNotEmpty) {
-          _pendingVideoId = null;
-          _loadIntoPlayer(pending);
-        }
       } else if (type == 'state') {
         final s = (data['s'] as num?)?.toInt() ?? -1;
+        if (_attempt.waiting && s != 1) return;
         if (s == 1) {
           isPlaying = true;
-          isLoading = false;
+          isLoading = _attempt.waiting;
           errorMessage = null;
         } else if (s == 2) {
           isPlaying = false;
@@ -263,22 +397,21 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           isLoading = false;
           playNext();
         }
+        _watchBuffer();
         notifyListeners();
       } else if (type == 'time') {
         final c = (data['c'] as num?)?.toDouble() ?? 0.0;
         final d = (data['d'] as num?)?.toDouble() ?? 0.0;
-        position = Duration(milliseconds: (c * 1000).round());
+        final next=Duration(milliseconds:(c*1000).round());
+        _progress(next);
+        position=next;
         if (d > 0) {
           duration = Duration(milliseconds: (d * 1000).round());
         }
         _maybeReportHistory(currentTrack, position, duration);
         notifyListeners();
       } else if (type == 'error') {
-        final code = data['code']?.toString() ?? 'unknown';
-        errorMessage = 'Player error (kode: $code)';
-        isPlaying = false;
-        isLoading = false;
-        notifyListeners();
+        _fail(_request);
       }
     } catch (_) {}
   }
@@ -313,6 +446,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     final removingCurrent = idx == currentIndex;
     queue.removeAt(idx);
     if (queue.isEmpty) {
+      _invalidate();
       currentIndex = -1;
       isPlaying = false;
       isLoading = false;
@@ -347,6 +481,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       currentIndex = 0;
     } else {
       queue.clear();
+      _invalidate();
       currentIndex = -1;
       isPlaying = false;
       isLoading = false;
@@ -364,6 +499,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
   /// Stop current playback and clear the entire queue (used by swipe-to-dismiss Mini-Player).
   Future<void> stopAndClearAll() async {
+    _invalidate();
     queue.clear();
     currentIndex = -1;
     isPlaying = false;
@@ -451,13 +587,6 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     } finally {
       _isRefillingQueue = false;
     }
-  }
-
-  Future<void> _loadIntoPlayer(String vid) async {
-    final ctrl = webViewController;
-    if (ctrl == null) return;
-    final safeId = jsonEncode(vid);
-    await ctrl.runJavaScript('window.mvtLoad($safeId, $volume);');
   }
 
   Future<void> setVolume(double v) async {
@@ -619,6 +748,13 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       }
     }
 
+    _invalidate(
+      keep: track.youtubeId.isEmpty ? track.trackKey.replaceFirst('yt:', '') : track.youtubeId,
+    );
+    final id = _attempt.begin(const Duration(seconds: 20), _fail);
+    _request = id;
+    _useNative = false;
+    isPlaying = false;
     errorMessage = null;
     isLoading = true;
     position = Duration.zero;
@@ -626,24 +762,25 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     notifyListeners();
 
     try {
+      try {
+        await _player.stop().timeout(const Duration(seconds: 1));
+      } catch (_) {}
+      if (!_attempt.current(id)) return;
       final cached = await Offline.find(track.trackKey);
-      if (currentTrack?.trackKey != track.trackKey) return;
-      if (cached != null) {
-        if (_iframeReady) await webViewController?.runJavaScript('window.mvtPause();');
-        _useNative = true;
-        engineLabel = 'Offline';
-        await _player.setFilePath(cached.path);
-        await _player.setVolume(volume);
-        unawaited(_player.play());
-        await DbService.addHistory(track);
+      if (!_attempt.current(id)) return;
+      if (cached != null && await _startNative(id, AudioSource.file(cached.path), 'Offline')) {
+        if (_attempt.current(id)) unawaited(DbService.addHistory(track).catchError((Object _) {}));
         return;
       }
+      if (!_attempt.current(id)) return;
       var vid = track.youtubeId.isNotEmpty
           ? track.youtubeId
           : (track.source == 'youtube' ? track.trackKey.replaceFirst('yt:', '') : '');
       if (vid.isEmpty && track.source == 'spotify') {
         final cleanArtist = track.artist.split('\u2022').first.trim();
-        final hits = await YtMusicApi.searchMusic('$cleanArtist ${track.title}');
+        final hits = await YtMusicApi.searchMusic('$cleanArtist ${track.title}')
+            .timeout(const Duration(seconds: 5));
+        if (!_attempt.current(id)) return;
         if (hits.isNotEmpty && hits.first.youtubeId.isNotEmpty) {
           vid = hits.first.youtubeId;
           final resolvedTrack = TrackItem(
@@ -664,119 +801,120 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       }
       if (vid.isEmpty) throw Exception('Video ID kosong');
 
-      // 1) Primary (Android): NewPipeExtractor native stream -> just_audio / ExoPlayer (0ms background gap)
-      bool playedNative = false;
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        try {
-          final npUrl = await _newPipeChannel
-              .invokeMethod<String>('getAudioUrl', {'videoId': vid})
-              .timeout(const Duration(seconds: 12));
-          if (npUrl != null && npUrl.isNotEmpty) {
-            if (_iframeReady) {
-              try {
-                await webViewController?.runJavaScript('window.mvtPause();');
-              } catch (_) {}
-            }
-            _useNative = true;
-            engineLabel = 'NP';
-            await _player.setAudioSource(AudioSource.uri(Uri.parse(npUrl)));
-            await _player.setVolume(volume);
-            unawaited(_player.play());
-            playedNative = true;
-          }
-        } catch (_) {
-          playedNative = false;
+      final local = await _cache.find(vid);
+      if (!_attempt.current(id)) return;
+      if (local != null) {
+        if (await _startNative(id, AudioSource.file(local.path), 'Cache')) {
+          if (!_attempt.current(id)) return;
+          unawaited(DbService.addHistory(track).catchError((Object _) {}));
+          unawaited(_refillQueueIfNeeded(track));
+          return;
         }
-      }
-
-      // 2) Secondary native extractor: InnerTube direct stream -> just_audio
-      if (!playedNative) {
+        if (!_attempt.current(id)) return;
         try {
-          final resolved = await YtMusicApi.resolveAudioStream(vid);
-          if (resolved.stream != null) {
-            if (_iframeReady) {
-              try {
-                await webViewController?.runJavaScript('window.mvtPause();');
-              } catch (_) {}
-            }
-            _useNative = true;
-            engineLabel = 'EXO';
-            await _player.setAudioSource(
-              AudioSource.uri(resolved.stream!.url, headers: resolved.stream!.headers),
-            );
-            await _player.setVolume(volume);
-            unawaited(_player.play());
-            playedNative = true;
-          }
-        } catch (_) {
-          playedNative = false;
-        }
+          await local.delete();
+        } catch (_) {}
       }
-
-      // 2) Secondary native extractor: youtube_explode_dart audio-only stream
-      if (!playedNative) {
-        yt_ex.YoutubeExplode? yt;
-        try {
-          yt = yt_ex.YoutubeExplode();
-          final manifest = await yt.videos.streamsClient
-              .getManifest(vid)
-              .timeout(const Duration(seconds: 10));
-          final audioOnly = manifest.audioOnly;
-          if (audioOnly.isNotEmpty) {
-            final best = audioOnly.withHighestBitrate();
-            if (_iframeReady) {
-              try {
-                await webViewController?.runJavaScript('window.mvtPause();');
-              } catch (_) {}
+      if (!_attempt.current(id)) return;
+      final seen = <Uri>{};
+      var streamOnly = false;
+      final played = await _attempt.trySources<(Uri, Map<String, String>, String)>(
+        id,
+        [
+          if (defaultTargetPlatform == TargetPlatform.android)
+            () async {
+              final address = await _newPipeChannel.invokeMethod<String>('getAudioUrl', {
+                'videoId': vid,
+              });
+              if (address == null || address.isEmpty) return null;
+              return (Uri.parse(address), <String, String>{}, 'NP');
+            },
+          () async {
+            final client = http.Client();
+            _resolving = client;
+            bool active() => _attempt.current(id) && _attempt.waiting && identical(client, _resolving);
+            final timer = Timer(const Duration(seconds: 6), () {
+              if (active()) _cancelResolver();
+            });
+            try {
+              final audio = (await YtMusicApi.resolveAudioStream(
+                vid,
+                client: client,
+                isActive: active,
+              )).stream;
+              if (audio == null || !active()) return null;
+              return (audio.url, audio.headers, 'EXO');
+            } finally {
+              timer.cancel();
+              if (identical(_resolving, client)) _cancelResolver();
             }
-            _useNative = true;
-            engineLabel = 'YTEX';
-            await _player.setAudioSource(AudioSource.uri(best.url));
-            await _player.setVolume(volume);
-            unawaited(_player.play());
-            playedNative = true;
+          },
+          () async {
+            final yt = yt_ex.YoutubeExplode();
+            try {
+              final manifest = await yt.videos.streamsClient
+                  .getManifest(vid)
+                  .timeout(const Duration(seconds: 6));
+              final best = manifest.audioOnly.withHighestBitrate();
+              return (best.url, <String, String>{}, 'YTEX');
+            } finally {
+              yt.close();
+            }
+          },
+        ],
+        (candidate) async {
+          final (uri, headers, engine) = candidate;
+          if (uri.scheme != 'https' || !seen.add(uri)) return false;
+          if (!streamOnly) {
+            try {
+              final file = await _cache.fetch(vid, uri, headers);
+              if (!_attempt.current(id)) return false;
+              if (file != null) {
+                final started = await _startNative(id, AudioSource.file(file.path), engine);
+                if (started || !_attempt.current(id)) return started;
+                try {
+                  await file.delete();
+                } catch (_) {}
+                return false;
+              }
+              streamOnly = true;
+            } on RejectedAudio {
+              return false;
+            }
           }
-        } catch (_) {
-          playedNative = false;
-        } finally {
-          yt?.close();
-        }
-      }
-
-      // 3) Fallback: YouTube IFrame WebView if direct streams could not be resolved
-      if (!playedNative) {
+          return _startNative(
+            id,
+            AudioSource.uri(uri, headers: headers.isEmpty ? null : headers),
+            engine,
+          );
+        },
+      );
+      if (!_attempt.current(id)) return;
+      if (!played) {
         _useNative = false;
         engineLabel = 'WEB';
-        try {
-          await _player.stop();
-        } catch (_) {}
-        final firstInit = webViewController == null;
-        await _ensureWebViewReady(vid);
-        if (!firstInit) {
-          if (_iframeReady) {
-            await _loadIntoPlayer(vid);
-          } else {
-            _pendingVideoId = vid;
-          }
-        }
+        await _ensureWebViewReady(vid, id);
+        if (!_attempt.current(id)) return;
       }
-
-      await DbService.addHistory(track);
+      unawaited(DbService.addHistory(track).catchError((Object _) {}));
       unawaited(_refillQueueIfNeeded(track));
-    } catch (e) {
-      errorMessage = e.toString();
-      isPlaying = false;
-      isLoading = false;
-      notifyListeners();
+    } catch (_) {
+      _fail(id);
     }
   }
 
+  Future<void> retry() async {
+    final track = currentTrack;
+    if (track != null) await playTrack(track);
+  }
+
   Future<void> togglePlay() async {
+    if (errorMessage != null || isLoading) return retry();
     if (_useNative) {
       if (isPlaying) {
         await _player.pause();
       } else {
-        unawaited(_player.play());
+        _playNative(_request);
       }
       return;
     }
@@ -812,7 +950,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     if (repeat && currentIndex >= 0) {
       await seek(Duration.zero);
       if (_useNative) {
-        unawaited(_player.play());
+        _playNative(_request);
       } else {
         await webViewController?.runJavaScript('window.mvtPlay();');
       }
@@ -854,6 +992,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   @override
   void dispose() {
     if (instance == this) instance = null;
+    _invalidate();
     _player.dispose();
     webViewReadyNotifier.value = false;
     webViewController = null;

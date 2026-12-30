@@ -1,0 +1,95 @@
+import 'dart:io';
+
+import '../lib/services/playback_cache.dart';
+
+void check(bool ok, String why) {
+  if (!ok) throw StateError(why);
+}
+
+Future<void> main() async {
+  final root = await Directory.systemTemp.createTemp('mvt-cache-test-');
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  var calls = 0;
+  server.listen((request) async {
+    calls++;
+    final response = request.response;
+    try {
+      switch (request.uri.path) {
+        case '/reject':
+          response.statusCode = 403;
+          break;
+        case '/invalid':
+          response.headers.contentType = ContentType.html;
+          response.add(List.filled(16000, 1));
+          break;
+        case '/slow':
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          break;
+        case '/partial':
+          response.headers.contentType = ContentType('audio', 'mp4');
+          response.contentLength = 20000;
+          response.add(List.filled(12000, 1));
+          break;
+        default:
+          response.headers.contentType = ContentType('audio', 'mp4');
+          response.contentLength = 20000;
+          response.add(List.filled(20000, 1));
+      }
+      await response.close();
+    } catch (_) {}
+  });
+  Uri url(String path) => Uri.http('127.0.0.1:${server.port}', path);
+  try {
+    final cache = PlaybackCache(() async => root, limit: 60000);
+    final first = await Future.wait([
+      cache.fetch('A', url('/ok'), {}),
+      cache.fetch('A', url('/ok'), {}),
+    ]);
+    check(
+      calls == 1 &&
+          first.first != null &&
+          first.first!.path == first.last!.path,
+      'one transfer per track',
+    );
+    final again = PlaybackCache(() async => root, limit: 60000);
+    check(
+      (await again.find('A'))?.path == first.first!.path && calls == 1,
+      'warm replay',
+    );
+    var denied = false;
+    try {
+      await cache.fetch('B', url('/reject'), {});
+    } on RejectedAudio {
+      denied = true;
+    }
+    check(denied && await cache.find('B') == null, 'expired URL');
+    check(await cache.fetch('C', url('/invalid'), {}) == null, 'HTML rejected');
+    check(
+      await cache.fetch('D', url('/partial'), {}) == null &&
+          await cache.find('D') == null,
+      'truncated transfer',
+    );
+    final fast = PlaybackCache(
+      () async => root,
+      budget: const Duration(milliseconds: 60),
+    );
+    check(await fast.fetch('E', url('/slow'), {}) == null, 'deadline');
+    check(await cache.fetch('../bad', url('/ok'), {}) == null, 'invalid key');
+    for (final key in ['B', 'C', 'D']) {
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+      await cache.fetch(key, url('/ok'), {});
+    }
+    check(
+      await cache.find('A') == null && await cache.find('D') != null,
+      'eviction',
+    );
+    check(
+      !await root.list(recursive: true).any((f) => f.path.endsWith('.part')),
+      'no partial files',
+    );
+    print('9 cache checks passed');
+  } finally {
+    await server.close(force: true);
+    await root.delete(recursive: true);
+  }
+}

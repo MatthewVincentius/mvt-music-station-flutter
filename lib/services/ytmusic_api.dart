@@ -708,7 +708,21 @@ class YtMusicApi {
     return List.generate(16, (_) => chars[rng.nextInt(chars.length)]).join();
   }
 
-  static Future<StreamResolveResult> resolveAudioStream(String videoId) async {
+  static Future<StreamResolveResult> resolveAudioStream(String videoId, {
+    http.Client? client,
+    bool Function()? isActive,
+  }) async {
+    final api = client ?? http.Client();
+    try {
+      return await _resolveStream(videoId, api, isActive);
+    } finally {
+      if (client == null) api.close();
+    }
+  }
+
+  static Future<StreamResolveResult> _resolveStream(
+    String videoId, http.Client api, bool Function()? isActive,
+  ) async {
     final raw = await CookieService.getYtCookies();
     final cookies = parseCookies(raw);
     final cookieHeader = cookies.isNotEmpty
@@ -799,6 +813,7 @@ class YtMusicApi {
     ];
 
     for (final c in clients) {
+      if (isActive?.call() == false) break;
       final label = c['label'] as String;
       try {
         final ua = c['ua'] as String;
@@ -812,7 +827,7 @@ class YtMusicApi {
         if (c['useCookie'] == true && cookieHeader != null) {
           headers['Cookie'] = cookieHeader;
         }
-        final res = await http
+        final res = await api
             .post(
               Uri.parse(c['url'] as String),
               headers: headers,
@@ -867,6 +882,7 @@ class YtMusicApi {
 
         int lastProbe = 0;
         for (final f in candidates.take(4)) {
+          if (isActive?.call() == false) break;
           final uri = Uri.tryParse(f['url'].toString());
           if (uri == null || !uri.hasScheme || uri.host.isEmpty) continue;
           final playHeaders = <String, String>{'User-Agent': ua};
@@ -874,9 +890,12 @@ class YtMusicApi {
             playHeaders['Cookie'] = cookieHeader;
           }
           try {
-            final probe = await http
-                .get(uri, headers: {...playHeaders, 'Range': 'bytes=1048576-1114111'})
-                .timeout(const Duration(seconds: 5));
+            // Check the beginning, including short tracks. Never buffer a full
+            // response in memory if a server ignores the range.
+            final request = http.Request('GET', uri)
+              ..headers.addAll({...playHeaders, 'Range': 'bytes=0-1'});
+            final probe = await api.send(request).timeout(const Duration(seconds: 3));
+            await probe.stream.listen(null).cancel();
             lastProbe = probe.statusCode;
             if (probe.statusCode == 200 || probe.statusCode == 206) {
               return StreamResolveResult(ResolvedStream(uri, playHeaders), '$label:OK');

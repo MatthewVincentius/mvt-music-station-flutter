@@ -1,0 +1,76 @@
+import 'dart:async';
+
+import '../lib/services/playback_attempt.dart';
+
+void check(bool ok, String name) {
+  if (!ok) throw StateError(name);
+}
+
+Future<void> main() async {
+  final a = PlaybackAttempt();
+  int failures = 0;
+  int begin() => a.begin(const Duration(seconds: 1), (_) => failures++);
+  var id = begin();
+  final calls = <String>[];
+  final late = Completer<String?>();
+  final ok = await a.trySources<String>(
+    id,
+    [() => late.future, () async => 'failed', () async => 'works'],
+    (v) async {
+      calls.add(v);
+      return v == 'works';
+    },
+    stagger: const Duration(milliseconds: 3),
+  );
+  check(
+    ok && calls.join(',') == 'failed,works',
+    'stalled primary and secondary failure',
+  );
+  late.complete('late');
+  a.started();
+  check(!a.waiting && failures == 0, 'success cancels deadline');
+  final slow = Completer<String?>();
+  final old = a.trySources<String>(begin(), [() => slow.future], (v) async {
+    calls.add(v);
+    return true;
+  });
+  begin();
+  id = begin();
+  slow.complete('old');
+  check(!await old && !calls.contains('old'), 'A-B-A race');
+  check(
+    !await a.trySources<String>(
+      id,
+      [() async => throw Exception(), () async => null],
+      (v) async => true,
+      stagger: Duration.zero,
+    ),
+    'all sources fail',
+  );
+  a.begin(const Duration(milliseconds: 10), (request) {
+    failures++;
+    a.cancel();
+  });
+  await Future<void>.delayed(const Duration(milliseconds: 30));
+  check(failures == 1 && !a.waiting, 'timeout propagates once');
+  int extra = 0;
+  check(
+    await a.trySources<String>(
+      begin(),
+      [
+        () async => 'first',
+        () async {
+          extra++;
+          return 'other';
+        },
+      ],
+      (v) async => true,
+      stagger: const Duration(milliseconds: 5),
+    ),
+    'fast primary',
+  );
+  await Future<void>.delayed(const Duration(milliseconds: 15));
+  check(extra == 0, 'do not waste network on quick start');
+  a.cancel();
+  print('7 playback checks passed');
+}

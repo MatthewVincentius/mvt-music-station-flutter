@@ -54,6 +54,8 @@ class MvtMobileApp extends StatefulWidget {
 }
 
 class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  bool _showingError = false;
   bool _visible = true;
   int _lastFrame = 0;
   final _clock = Stopwatch()..start();
@@ -66,6 +68,24 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
 
   void _refreshPlayer() {
     if (!mounted || !_visible) return;
+    if (_audio.errorMessage != null && !_showingError) {
+      _showingError = true;
+      _messenger.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'Lagu gagal diputar. Periksa koneksi atau coba lagi.',
+              'Playback failed. Check your connection or retry.',
+            ),
+          ),
+          action: SnackBarAction(label: tr('Coba lagi', 'Retry'), onPressed: _audio.retry),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    } else if (_audio.errorMessage == null && _showingError) {
+      _showingError = false;
+      _messenger.currentState?.hideCurrentSnackBar();
+    }
     final now = _clock.elapsedMilliseconds;
     if (_audio.isPlaying && !_audio.isLoading && now - _lastFrame < (_lite ? 240 : 75)) return;
     _lastFrame = now;
@@ -260,14 +280,6 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
   Future<void> _playFromCard(BuildContext ctx, TrackItem t, {List<TrackItem>? contextQueue}) async {
     await _audio.playTrack(t, contextQueue: contextQueue);
     await _refreshLibrary();
-    if (_audio.errorMessage != null && ctx.mounted) {
-      ScaffoldMessenger.of(ctx).showSnackBar(
-        SnackBar(
-          content: Text('${tr('Gagal memutar', 'Playback failed')}: ${_audio.errorMessage}'),
-          duration: const Duration(seconds: 7),
-        ),
-      );
-    }
   }
 
   Future<void> _toggleLike(TrackItem track) async {
@@ -1161,20 +1173,25 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                 style: const TextStyle(color: Colors.white60, fontSize: 13),
               ),
               const SizedBox(height: 12),
-              if (!_lite && _tab == 2) GradientVisualizer(
-                palette: _palette,
-                isPlaying: _audio.isPlaying,
-                position: _audio.position,
-              ),
+              if (!_lite && _tab == 2)
+                TickerMode(
+                  enabled: _audio.isPlaying && !_audio.isLoading && _audio.position > Duration.zero,
+                  child: GradientVisualizer(
+                    palette: _palette,
+                    isPlaying: _audio.isPlaying && !_audio.isLoading,
+                    position: _audio.position,
+                  ),
+                ),
               if (_audio.isLoading) ...[
                 const SizedBox(height: 10),
                 const LinearProgressIndicator(),
               ],
               if (_audio.errorMessage != null) ...[
                 const SizedBox(height: 8),
-                Text(
-                  _audio.errorMessage!,
-                  style: TextStyle(color: _palette.c1, fontSize: 11),
+                TextButton.icon(
+                  onPressed: _audio.retry,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(tr('Gagal memutar. Coba lagi', 'Playback failed. Retry')),
                 ),
               ],
               const SizedBox(height: 10),
@@ -1182,7 +1199,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                 value: posMs,
                 max: durMs,
                 activeColor: _palette.c1,
-                onChanged: (v) => _audio.seek(Duration(milliseconds: v.round())),
+                onChanged: _audio.isLoading ? null : (v) => _audio.seek(Duration(milliseconds: v.round())),
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1435,6 +1452,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
     final bgRoot = p.bgRootFor(_darkMode);
     final bgSurface = p.bgSurfaceFor(_darkMode);
     return MaterialApp(
+      scaffoldMessengerKey: _messenger,
       builder: (context, child) => MvtHiddenPlayerOverlay(child: child),
       debugShowCheckedModeBanner: false,
       title: 'MVT Music Station',

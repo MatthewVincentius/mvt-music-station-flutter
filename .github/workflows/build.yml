@@ -40,7 +40,10 @@ jobs:
         run: flutter pub get
 
       - name: Check lyric parsing and alignment
-        run: dart tool/check_cues.dart
+        run: |
+          dart tool/check_cues.dart
+          dart tool/check_playback.dart
+          dart tool/check_playback_cache.dart
 
       - name: Use the Flutter NDK for Whisper
         run: |
@@ -464,6 +467,7 @@ jobs:
           name: MVT Music Station v${{ steps.ver.outputs.version }}
           make_latest: "true"
           body_path: CHANGELOG.md
+          overwrite_files: true
           generate_release_notes: false
           files: release-assets/MVT-Music-Station.apk
 
@@ -497,5 +501,6 @@ jobs:
           name: MVT Music Station v${{ steps.ver.outputs.version }}
           make_latest: "true"
           body_path: CHANGELOG.md
+          overwrite_files: true
           generate_release_notes: false
           files: release-assets/MVT-Music-Station-iOS-unsigned.ipa
