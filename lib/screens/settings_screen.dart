@@ -1,3 +1,4 @@
+import '../widgets/music_scroll.dart';
 import 'package:flutter/material.dart';
 import '../services/audio_service.dart';
 import '../services/cookie_service.dart';
@@ -8,6 +9,10 @@ class SettingsScreen extends StatefulWidget {
   final ThemePalette palette;
   final String lang;
   final bool darkMode;
+  final bool lite;
+  final int speed;
+  final ValueChanged<bool> onLite;
+  final ValueChanged<int> onSpeed;
   final ValueChanged<String> onThemeChanged;
   final ValueChanged<String> onLanguageChanged;
   final ValueChanged<bool> onDarkModeChanged;
@@ -18,6 +23,10 @@ class SettingsScreen extends StatefulWidget {
     required this.palette,
     required this.lang,
     required this.darkMode,
+    required this.lite,
+    required this.speed,
+    required this.onLite,
+    required this.onSpeed,
     required this.onThemeChanged,
     required this.onLanguageChanged,
     required this.onDarkModeChanged,
@@ -217,6 +226,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     return ListView(
+      key: ValueKey(widget.speed),
+      physics: MusicScrollPhysics(widget.speed),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 190),
       children: [
         Text(
@@ -356,20 +367,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: widget.lite, onChanged: widget.onLite,
+                title: Text(tr('Mode Lite', 'Lite mode')),
+                subtitle: Text(tr('Matikan animasi visualizer', 'Disable visualizer animations')),
+              ),
+              Text(tr('Kecepatan Gulir', 'Scroll Speed')),
+              Wrap(spacing: 6, children: [
+                for (final speed in [50, 75, 100, 150, 200])
+                  ChoiceChip(label: Text('$speed%'), selected: widget.speed == speed,
+                    selectedColor: p.c1.withOpacity(.28),
+                    onSelected: (_) => widget.onSpeed(speed)),
+              ]),
+              const SizedBox(height: 16),
               Text(
                 tr('Kustomisasi Tema & Warna Visualizer', 'Theme & Visualizer Colors'),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
               const SizedBox(height: 12),
               Text(
-                tr('10 Kombinasi Gradasi', '10 Gradient Palettes'),
+                tr('16 Kombinasi Gradasi', '16 Gradient Palettes'),
                 style: const TextStyle(fontSize: 12, color: Colors.white70),
               ),
               const SizedBox(height: 8),
               _paletteGrid(gradientPalettes),
               const SizedBox(height: 16),
               Text(
-                tr('10 Warna Dasar (Non-Gradasi)', '10 Solid Colors'),
+                tr('16 Warna Dasar (Non-Gradasi)', '16 Solid Colors'),
                 style: const TextStyle(fontSize: 12, color: Colors.white70),
               ),
               const SizedBox(height: 8),
@@ -510,7 +535,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 20),
         Center(
           child: Text(
-            'MVT Music Station Mobile v2.0.2\nMade by Matthew Vincentius',
+            'MVT Music Station Mobile v2.1.0\nMade by Matthew Vincentius',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.white54),
           ),

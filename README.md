@@ -17,6 +17,10 @@ Pemutar musik untuk Android dan iOS dengan antrean, kontrol media layar kunci, k
 
 Cari lagu melalui **Cari**, lalu buka **Putar** untuk melihat antrean dan mengatur pengulangan. Pilih **Unduh** untuk menyimpan lagu yang tersedia dan boleh Anda simpan. Di **Pustaka → Offline**, ketuk lagu untuk memutar koleksi lokal atau gunakan ikon hapus untuk mengosongkan ruang.
 
+## Tampilan
+
+Di **Pengaturan**, pilih dari 16 tema gradasi dan 16 warna solid. Atur jarak geser antara 50% dan 200%. Mode Lite mematikan visualizer dan mengurangi frekuensi pembaruan antarmuka.
+
 ## Lirik
 
 Pilih **Lirik** untuk mencari teks dan penanda waktu melalui LRCLIB. Tampilan Latin menggunakan pemisahan kata Jepang. Ketuk baris yang memiliki waktu untuk berpindah ke bagian tersebut. Gunakan **Edit** untuk menambahkan teks sendiri. Pertahankan jumlah baris saat memperbaiki ejaan agar waktunya tetap sama.

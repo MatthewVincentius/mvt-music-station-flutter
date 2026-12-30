@@ -1,3 +1,4 @@
+import 'widgets/music_scroll.dart';
 import 'widgets/song_tools.dart';
 import 'screens/search_screen.dart';
 import 'widgets/hidden_yt_player.dart';
@@ -52,11 +53,40 @@ class MvtMobileApp extends StatefulWidget {
   State<MvtMobileApp> createState() => _MvtMobileAppState();
 }
 
-class _MvtMobileAppState extends State<MvtMobileApp> {
+class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver {
+  bool _visible = true;
+  int _lastFrame = 0;
+  final _clock = Stopwatch()..start();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _visible = state == AppLifecycleState.resumed;
+    if (_visible && mounted) setState(() {});
+  }
+
+  void _refreshPlayer() {
+    if (!mounted || !_visible) return;
+    final now = _clock.elapsedMilliseconds;
+    if (_audio.isPlaying && !_audio.isLoading && now - _lastFrame < (_lite ? 240 : 75)) return;
+    _lastFrame = now;
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _audio.removeListener(_refreshPlayer);
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   final MvtAudioController _audio = MvtAudioController();
   String _themeId = 'grad_neon_mvt';
   String _lang = 'id';
   bool _darkMode = true;
+  bool _lite = false;
+  int _speed = 100;
+  ScrollPhysics get _scroll => MusicScrollPhysics(_speed, parent: const AlwaysScrollableScrollPhysics());
   int _tab = 0;
   bool _showSplash = true;
 
@@ -83,9 +113,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
   void initState() {
     super.initState();
     MvtAudioController.mediaHandler?.attach(_audio);
-    _audio.addListener(() {
-      if (mounted) setState(() {});
-    });
+    WidgetsBinding.instance.addObserver(this);
+    _audio.addListener(_refreshPlayer);
     _loadInitial();
   }
 
@@ -94,6 +123,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     final theme = await DbService.getSetting('THEME_ID', 'grad_neon_mvt');
     final lang = await DbService.getSetting('LANGUAGE', 'id');
     final dark = await DbService.getSetting('DARK_MODE', '1');
+    final lite = await DbService.getSetting('LITE_MODE', '0');
+    final speed = int.tryParse(await DbService.getSetting('SCROLL_SPEED', '100'));
     final likes = await DbService.listLikes();
     final history = await DbService.listHistory();
     final playlists = await DbService.listPlaylists();
@@ -102,12 +133,15 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
       _themeId = theme;
       _lang = lang == 'en' ? 'en' : 'id';
       _darkMode = dark != '0';
+      _lite = lite == '1';
+      if (speed != null && [50,75,100,150,200].contains(speed)) _speed = speed;
       _likes = likes;
       _likedKeys = likes.map((e) => e.trackKey).toSet();
       _history = history;
       _playlists = playlists;
     });
-    await Future.wait([splashMin, _loadHomeShelves()]);
+    _loadHomeShelves();
+    await splashMin;
     if (mounted) setState(() => _showSplash = false);
   }
 
@@ -877,7 +911,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         }
       },
       child: ListView(
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        physics: _scroll, key: ValueKey(_speed),
         padding: EdgeInsets.only(top: 4, bottom: _audio.currentTrack != null ? 172 : 100),
         children: [
           if (!showingSearch)
@@ -968,7 +1002,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         await _loadHomeShelves();
       },
       child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: _scroll, key: ValueKey(_speed),
         padding: EdgeInsets.fromLTRB(14, 14, 14, _audio.currentTrack != null ? 172 : 100),
         children: [
           OfflineLibrary(_audio, _lang == 'en', _palette.c1),
@@ -1037,7 +1071,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
     final posMs = _audio.position.inMilliseconds.clamp(0, durMs.toInt()).toDouble();
 
     return ListView(
-      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      physics: _scroll, key: ValueKey(_speed),
       padding: const EdgeInsets.only(bottom: 100),
       children: [
         _bentoCard(
@@ -1127,7 +1161,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                 style: const TextStyle(color: Colors.white60, fontSize: 13),
               ),
               const SizedBox(height: 12),
-              GradientVisualizer(
+              if (!_lite && _tab == 2) GradientVisualizer(
                 palette: _palette,
                 isPlaying: _audio.isPlaying,
                 position: _audio.position,
@@ -1272,6 +1306,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                       ),
                     )
                   : ListView.builder(
+                      physics: _scroll, key: ValueKey(_speed),
                       itemCount: _searchResults.length,
                       itemBuilder: (_, i) => _trackTile(ctx, _searchResults[i], _searchResults),
                     ),
@@ -1451,7 +1486,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.0.2',
+                              'v2.1.0',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),
@@ -1469,6 +1504,16 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
                           palette: p,
                           lang: _lang,
                           darkMode: _darkMode,
+                          lite: _lite,
+                          speed: _speed,
+                          onLite: (v) {
+                            setState(() => _lite = v);
+                            DbService.setSetting('LITE_MODE', v ? '1' : '0');
+                          },
+                          onSpeed: (v) {
+                            setState(() => _speed = v);
+                            DbService.setSetting('SCROLL_SPEED', v.toString());
+                          },
                           onThemeChanged: _setTheme,
                           onLanguageChanged: _setLang,
                           onDarkModeChanged: _setDarkMode,
@@ -1662,8 +1707,3 @@ class _MarqueeTextState extends State<_MarqueeText> with SingleTickerProviderSta
     );
   }
 }
-
-
-
-
-

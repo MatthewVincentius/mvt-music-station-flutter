@@ -58,9 +58,45 @@ class ThemePalette {
 }
 
 const List<ThemePalette> gradientPalettes = [
-  ThemePalette(id: 'grad_neon_mvt', name: 'Neon MVT', isGradient: true, c1: Color(0xFFF03098), c2: Color(0xFF9040C0), c3: Color(0xFF30C0E0)),
-  ThemePalette(id: 'grad_sunset', name: 'Sunset Fire', isGradient: true, c1: Color(0xFFFF5E3A), c2: Color(0xFFFF2A68), c3: Color(0xFFFFB347)),
-  ThemePalette(id: 'grad_aurora', name: 'Aurora Mint', isGradient: true, c1: Color(0xFF00F5A0), c2: Color(0xFF00D9F5), c3: Color(0xFF6C5CE7)),
+  ThemePalette(id: 'grad_neon_mvt', name: 'Neon MVT', isGradient: true, c1: Color(0xFFf03098), c2: Color(0xFF9040c0), c3: Color(0xFF30c0e0)),
+  ThemePalette(id: 'grad_sunset', name: 'Sunset Fire', isGradient: true, c1: Color(0xFFff512f), c2: Color(0xFFdd2476), c3: Color(0xFFffb347)),
+  ThemePalette(id: 'grad_aurora', name: 'Aurora Borealis', isGradient: true, c1: Color(0xFF00f5a0), c2: Color(0xFF00d9f5), c3: Color(0xFF7c3aed)),
+  ThemePalette(id: 'grad_solar_gold', name: 'Solar Gold', isGradient: true, c1: Color(0xFFf7971e), c2: Color(0xFFffd200), c3: Color(0xFFff6a00)),
+  ThemePalette(id: 'grad_deep_ocean', name: 'Deep Ocean', isGradient: true, c1: Color(0xFF0072ff), c2: Color(0xFF00c6ff), c3: Color(0xFF0f766e)),
+  ThemePalette(id: 'grad_matcha_cream', name: 'Matcha Mint', isGradient: true, c1: Color(0xFF84cc16), c2: Color(0xFF10b981), c3: Color(0xFF065f46)),
+  ThemePalette(id: 'grad_sakura', name: 'Sakura Blossom', isGradient: true, c1: Color(0xFFff9a9e), c2: Color(0xFFfad0c4), c3: Color(0xFFf472b6)),
+  ThemePalette(id: 'grad_crimson_eclipse', name: 'Crimson Eclipse', isGradient: true, c1: Color(0xFFdc2626), c2: Color(0xFF7f1d1d), c3: Color(0xFFf97316)),
+  ThemePalette(id: 'grad_cyber_lime', name: 'Cyber Lime', isGradient: true, c1: Color(0xFFa3e635), c2: Color(0xFF22d3ee), c3: Color(0xFF3b82f6)),
+  ThemePalette(id: 'grad_royal_velvet', name: 'Royal Velvet', isGradient: true, c1: Color(0xFF4c1d95), c2: Color(0xFF9333ea), c3: Color(0xFFeab308)),
+  ThemePalette(id: 'grad_nordic_ice', name: 'Nordic Ice', isGradient: true, c1: Color(0xFFe0f2fe), c2: Color(0xFF7dd3fc), c3: Color(0xFF6366f1)),
+  ThemePalette(id: 'grad_coffee_bronze', name: 'Coffee Bronze', isGradient: true, c1: Color(0xFFd97706), c2: Color(0xFF78350f), c3: Color(0xFFfcd34d)),
+  ThemePalette(id: 'grad_synthwave', name: 'Synthwave 84', isGradient: true, c1: Color(0xFFff00cc), c2: Color(0xFF333399), c3: Color(0xFF00ffff)),
+  ThemePalette(id: 'grad_coral_reef', name: 'Coral Reef', isGradient: true, c1: Color(0xFFfb7185), c2: Color(0xFFf59e0b), c3: Color(0xFF14b8a6)),
+  ThemePalette(id: 'grad_graphite_pearl', name: 'Graphite Pearl', isGradient: true, c1: Color(0xFF94a3b8), c2: Color(0xFFe2e8f0), c3: Color(0xFF475569)),
+  ThemePalette(id: 'grad_forest_ember', name: 'Forest Ember', isGradient: true, c1: Color(0xFF15803d), c2: Color(0xFFca8a04), c3: Color(0xFFb91c1c)),
+];
+
+const List<ThemePalette> solidPalettes = [
+  ThemePalette(id: 'solid_magenta', name: 'Magenta', isGradient: false, c1: Color(0xFFf03098), c2: Color(0xFFf03098), c3: Color(0xFFf03098)),
+  ThemePalette(id: 'solid_crimson', name: 'Crimson Red', isGradient: false, c1: Color(0xFFef4444), c2: Color(0xFFef4444), c3: Color(0xFFef4444)),
+  ThemePalette(id: 'solid_orange', name: 'Tangerine', isGradient: false, c1: Color(0xFFf97316), c2: Color(0xFFf97316), c3: Color(0xFFf97316)),
+  ThemePalette(id: 'solid_amber', name: 'Amber Gold', isGradient: false, c1: Color(0xFFf59e0b), c2: Color(0xFFf59e0b), c3: Color(0xFFf59e0b)),
+  ThemePalette(id: 'solid_yellow', name: 'Sunbeam Yellow', isGradient: false, c1: Color(0xFFfacc15), c2: Color(0xFFfacc15), c3: Color(0xFFfacc15)),
+  ThemePalette(id: 'solid_lime', name: 'Acid Lime', isGradient: false, c1: Color(0xFF84cc16), c2: Color(0xFF84cc16), c3: Color(0xFF84cc16)),
+  ThemePalette(id: 'solid_emerald', name: 'Emerald Green', isGradient: false, c1: Color(0xFF10b981), c2: Color(0xFF10b981), c3: Color(0xFF10b981)),
+  ThemePalette(id: 'solid_teal', name: 'Deep Teal', isGradient: false, c1: Color(0xFF14b8a6), c2: Color(0xFF14b8a6), c3: Color(0xFF14b8a6)),
+  ThemePalette(id: 'solid_cyan', name: 'Electric Cyan', isGradient: false, c1: Color(0xFF06b6d4), c2: Color(0xFF06b6d4), c3: Color(0xFF06b6d4)),
+  ThemePalette(id: 'solid_blue', name: 'Cobalt Blue', isGradient: false, c1: Color(0xFF3b82f6), c2: Color(0xFF3b82f6), c3: Color(0xFF3b82f6)),
+  ThemePalette(id: 'solid_indigo', name: 'Indigo', isGradient: false, c1: Color(0xFF6366f1), c2: Color(0xFF6366f1), c3: Color(0xFF6366f1)),
+  ThemePalette(id: 'solid_violet', name: 'Royal Violet', isGradient: false, c1: Color(0xFF8b5cf6), c2: Color(0xFF8b5cf6), c3: Color(0xFF8b5cf6)),
+  ThemePalette(id: 'solid_rose', name: 'Coral Rose', isGradient: false, c1: Color(0xFFf43f5e), c2: Color(0xFFf43f5e), c3: Color(0xFFf43f5e)),
+  ThemePalette(id: 'solid_copper', name: 'Copper Bronze', isGradient: false, c1: Color(0xFFb45309), c2: Color(0xFFb45309), c3: Color(0xFFb45309)),
+  ThemePalette(id: 'solid_silver', name: 'Titanium Silver', isGradient: false, c1: Color(0xFFcbd5e1), c2: Color(0xFFcbd5e1), c3: Color(0xFFcbd5e1)),
+  ThemePalette(id: 'solid_pearl', name: 'Pure Pearl', isGradient: false, c1: Color(0xFFf8fafc), c2: Color(0xFFf8fafc), c3: Color(0xFFf8fafc)),
+];
+
+// Keep previously selected mobile palettes readable after upgrade.
+const _legacy = <ThemePalette>[
   ThemePalette(id: 'grad_ocean', name: 'Ocean Breeze', isGradient: true, c1: Color(0xFF0093E9), c2: Color(0xFF4FACFE), c3: Color(0xFF80D0C7)),
   ThemePalette(id: 'grad_cyber_gold', name: 'Cyber Gold', isGradient: true, c1: Color(0xFFF7971E), c2: Color(0xFFFFD200), c3: Color(0xFFFF6A00)),
   ThemePalette(id: 'grad_crimson', name: 'Crimson Rose', isGradient: true, c1: Color(0xFFFF416C), c2: Color(0xFFE91E63), c3: Color(0xFFFF4B2B)),
@@ -70,21 +106,8 @@ const List<ThemePalette> gradientPalettes = [
   ThemePalette(id: 'grad_violet_ice', name: 'Violet Ice', isGradient: true, c1: Color(0xFFB721FF), c2: Color(0xFF7C3AED), c3: Color(0xFF21D4FD)),
 ];
 
-const List<ThemePalette> solidPalettes = [
-  ThemePalette(id: 'solid_magenta', name: 'Magenta', isGradient: false, c1: Color(0xFFF03098), c2: Color(0xFFF03098), c3: Color(0xFFF03098)),
-  ThemePalette(id: 'solid_violet', name: 'Violet', isGradient: false, c1: Color(0xFF9040C0), c2: Color(0xFF9040C0), c3: Color(0xFF9040C0)),
-  ThemePalette(id: 'solid_cyan', name: 'Cyan', isGradient: false, c1: Color(0xFF30C0E0), c2: Color(0xFF30C0E0), c3: Color(0xFF30C0E0)),
-  ThemePalette(id: 'solid_blue', name: 'Blue', isGradient: false, c1: Color(0xFF3B82F6), c2: Color(0xFF3B82F6), c3: Color(0xFF3B82F6)),
-  ThemePalette(id: 'solid_emerald', name: 'Emerald', isGradient: false, c1: Color(0xFF10B981), c2: Color(0xFF10B981), c3: Color(0xFF10B981)),
-  ThemePalette(id: 'solid_amber', name: 'Amber', isGradient: false, c1: Color(0xFFF59E0B), c2: Color(0xFFF59E0B), c3: Color(0xFFF59E0B)),
-  ThemePalette(id: 'solid_rose', name: 'Rose', isGradient: false, c1: Color(0xFFF43F5E), c2: Color(0xFFF43F5E), c3: Color(0xFFF43F5E)),
-  ThemePalette(id: 'solid_orange', name: 'Orange', isGradient: false, c1: Color(0xFFF97316), c2: Color(0xFFF97316), c3: Color(0xFFF97316)),
-  ThemePalette(id: 'solid_indigo', name: 'Indigo', isGradient: false, c1: Color(0xFF6366F1), c2: Color(0xFF6366F1), c3: Color(0xFF6366F1)),
-  ThemePalette(id: 'solid_silver', name: 'Silver', isGradient: false, c1: Color(0xFFCBD5E1), c2: Color(0xFFCBD5E1), c3: Color(0xFFCBD5E1)),
-];
-
 ThemePalette paletteById(String id) {
-  for (final p in [...gradientPalettes, ...solidPalettes]) {
+  for (final p in [...gradientPalettes, ...solidPalettes, ..._legacy]) {
     if (p.id == id) return p;
   }
   return gradientPalettes.first;
