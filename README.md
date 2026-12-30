@@ -10,7 +10,7 @@ Pemutar musik untuk Android dan iOS dengan antrean, kontrol media layar kunci, k
 
 | Platform | Paket | Persyaratan |
 | --- | --- | --- |
-| Android | MVT-Music-Station.apk (https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station.apk) | Android 7 atau lebih baru. Buka APK dari halaman Releases. |
+| Android | [MVT-Music-Station.apk](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station.apk) | Android 7 atau lebih baru. Buka APK dari halaman Releases. |
 | iOS | MVT-Music-Station-iOS-unsigned.ipa | iOS 15 atau lebih baru. Tanda tangani dengan identitas Apple dan profil provisioning yang sesuai sebelum memasang. |
 
 ## Mendengarkan musik
