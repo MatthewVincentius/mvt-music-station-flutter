@@ -1,8 +1,8 @@
-name: Build MVT Music Station (Android APK & iOS IPA)
+name: Android Runtime Test APK (debug only)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ mvt-runtime-test-41 ]
   workflow_dispatch:
 
 concurrency:
@@ -368,139 +368,26 @@ jobs:
             sed -i 's/buildTypes {/lint { checkReleaseBuilds = false; abortOnError = false }\n    buildTypes {/' android/app/build.gradle.kts
           fi
 
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Isolate debug test package from production
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('android/app/build.gradle.kts')
+          s = p.read_text()
+          s, count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.mvt.runtime.test41"', s, count=1)
+          assert count == 1
+          p.write_text(s)
+          PY
 
-      - name: Rename release APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/MVT-Music-Station.apk
+      - name: Build debug test APK
+        run: flutter build apk --debug
+
+      - name: Rename debug APK
+        run: cp build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/MVT-Music-Station-Runtime-Test.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MVT-Music-Station-Android-APK
-          path: build/app/outputs/flutter-apk/MVT-Music-Station.apk
-          retention-days: 30
-
-  build-ios:
-    name: Build iOS IPA (Unsigned / Sideload)
-    runs-on: macos-26-intel
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Ensure iOS project files exist
-        run: |
-          if [ ! -d "ios" ]; then
-            flutter create --platforms=android,ios --org com.mvt.musicstation .
-          fi
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Generate iOS launcher icon
-        run: dart run flutter_launcher_icons
-
-      - name: Configure iOS app name and background audio
-        run: |
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName MVT Music Station" ios/Runner/Info.plist || \
-          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string MVT Music Station" ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleName MVT Music Station" ios/Runner/Info.plist || true
-          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" ios/Runner/Info.plist || true
-          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" ios/Runner/Info.plist || true
-
-      - name: Configure iOS 15 for audio decoding
-        run: |
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
-          if [ -f ios/Podfile ]; then
-            sed -i '' "s/^#* *platform :ios.*/platform :ios, '15.0'/" ios/Podfile
-          fi
-
-      - name: Build iOS app (no codesign)
-        run: flutter build ios --release --no-codesign
-
-      - name: Package unsigned IPA
-        run: |
-          mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r MVT-Music-Station-iOS-unsigned.ipa Payload
-
-      - name: Upload iOS IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: MVT-Music-Station-iOS-IPA
-          path: MVT-Music-Station-iOS-unsigned.ipa
-          retention-days: 30
-
-  publish-android-release:
-    name: Publish Android APK to Release
-    runs-on: ubuntu-latest
-    needs: [build-android]
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Read version from pubspec.yaml
-        id: ver
-        run: |
-          FULL=$(grep -E '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
-          VER="${FULL%%+*}"
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-
-      - name: Download Android APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: MVT-Music-Station-Android-APK
-          path: release-assets
-
-      - name: Create or update GitHub Release (Latest) with APK
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.ver.outputs.version }}
-          name: MVT Music Station v${{ steps.ver.outputs.version }}
-          make_latest: "true"
-          body_path: CHANGELOG.md
-          overwrite_files: true
-          generate_release_notes: false
-          files: release-assets/MVT-Music-Station.apk
-
-  publish-ios-release:
-    name: Publish iOS IPA to Release
-    runs-on: ubuntu-latest
-    needs: [build-ios]
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Read version from pubspec.yaml
-        id: ver
-        run: |
-          FULL=$(grep -E '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
-          VER="${FULL%%+*}"
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-
-      - name: Download iOS IPA artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: MVT-Music-Station-iOS-IPA
-          path: release-assets
-
-      - name: Attach unsigned IPA to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.ver.outputs.version }}
-          name: MVT Music Station v${{ steps.ver.outputs.version }}
-          make_latest: "true"
-          body_path: CHANGELOG.md
-          overwrite_files: true
-          generate_release_notes: false
-          files: release-assets/MVT-Music-Station-iOS-unsigned.ipa
+          name: MVT-Music-Station-Runtime-Test-41
+          path: build/app/outputs/flutter-apk/MVT-Music-Station-Runtime-Test.apk
+          retention-days: 2

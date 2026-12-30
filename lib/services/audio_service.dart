@@ -85,7 +85,7 @@ class MvtAudioController extends ChangeNotifier {
     return Offline.enqueue(key, () async {
       File? local;
       try {
-        local=await _cache.forDownload(vid, () =>
+        local=key=="yt:MVTtest010J" ? null : await _cache.forDownload(vid, () =>
             _cache.findForLocalUse(key, vid, (_) async => null));
       } on RejectedAudio catch(e) {
         if(e.status==401 || e.status==403) throw OfflineFailure('denied',e.status);

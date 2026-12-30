@@ -14,6 +14,20 @@ import 'db_service.dart';
 import 'offline_format.dart';
 import 'ytmusic_api.dart';
 
+// QA-only synthetic transport. No external audio requests.
+class _Synthetic extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final file = File('/data/data/com.mvt.runtime.test41/files/fixture.mp3');
+    final stream = file.openRead().asyncMap((bytes) async {
+      await Future<void>.delayed(const Duration(milliseconds: 850));
+      return bytes;
+    });
+    return http.StreamedResponse(stream, 200, contentLength: await file.length(),
+        headers: {'content-type':'audio/mpeg'});
+  }
+}
+
 class OfflineFailure implements Exception {
   final String reason;
   final int? status;
@@ -167,7 +181,7 @@ class Offline {
     final key = t.trackKey;
     if (!busy.add(key)) throw const OfflineFailure('busy');
     changes.value++;
-    final client = http.Client();
+    final http.Client client = key=='yt:MVTtest010J' ? _Synthetic() : http.Client();
     File? part;
     try {
       final local = await find(key);
@@ -177,7 +191,7 @@ class Offline {
           : (key.startsWith('yt:') ? key.substring(3) : '');
       if (id.isEmpty) throw const OfflineFailure('source');
       // Reuse the active recording. Never try a different endpoint after denial.
-      var audio=playing;
+      var audio=key=='yt:MVTtest010J' ? ResolvedStream(Uri.parse('https://fixture.invalid/qa'),{}) : playing;
       if(audio==null){
         final resolved = await YtMusicApi.resolveAudioStream(id,client:client)
             .timeout(const Duration(seconds:25));
