@@ -54,6 +54,7 @@ class MvtAudioController extends ChangeNotifier {
 
   void _invalidate({String? keep}) {
     _cancelResolver();
+    _playingStream=null;
     _cache.cancelExcept(keep);
     _attempt.cancel();
     _stall?.cancel();
@@ -71,6 +72,30 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   bool _testInterruption = true;
+  ResolvedStream? _playingStream;
+  Future<void> downloadTrack(TrackItem track) async {
+    final playing = currentTrack;
+    final selected = playing?.trackKey==track.trackKey ? playing! : track;
+    final request = _request;
+    final stream = playing?.trackKey==track.trackKey ? _playingStream : null;
+    File? local;
+    try {
+      local=await localAudioFor(selected);
+    } on RejectedAudio catch(e) {
+      if(e.status==401 || e.status==403) throw OfflineFailure('denied',e.status);
+      throw OfflineFailure('http',e.status);
+    }
+    if(local!=null){
+      await Offline.importAudio(selected,local);
+      return;
+    }
+    if(request==_request && currentTrack?.trackKey==track.trackKey &&
+       errorMessage!=null && issue==PlaybackIssue.denied){
+      throw const OfflineFailure('restricted');
+    }
+    await Offline.save(selected,playing:stream);
+  }
+
   PlaybackIssue issue = PlaybackIssue.start;
   Duration _resumeAt = Duration.zero;
   void _fail(int id, [PlaybackIssue? reason]) {
@@ -926,11 +951,13 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
               return false;
             }
           }
-          return _startNative(
+          final started = await _startNative(
             id,
             AudioSource.uri(uri, headers: headers.isEmpty ? null : headers),
             engine,
           );
+          if(started && _attempt.current(id)) _playingStream=ResolvedStream(uri,headers);
+          return started;
         },
       );
       if (!_attempt.current(id)) return;

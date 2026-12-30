@@ -61,19 +61,27 @@ Future<void> main() async {
     await saved.writeAsBytes(List.filled(16000, 7));
     check(
       (await cache.findForLocalUse('track:A', 'A', (key) async {
-        check(key == 'track:A', 'offline identity');
-        return saved;
-      }))?.path == saved.path && calls == 1,
+                check(key == 'track:A', 'offline identity');
+                return saved;
+              }))?.path ==
+              saved.path &&
+          calls == 1,
       'prefer saved offline source without network',
     );
     check(
       (await cache.findForLocalUse('track:A', 'A', (_) async => null))?.path ==
-          first.first!.path && calls == 1,
+              first.first!.path &&
+          calls == 1,
       'reuse complete playback cache without network',
     );
     check(
-      await cache.findForLocalUse('track:missing', 'missing', (_) async => null)
-          == null && calls == 1,
+      await cache.findForLocalUse(
+                'track:missing',
+                'missing',
+                (_) async => null,
+              ) ==
+              null &&
+          calls == 1,
       'no stream resolution for missing local source',
     );
     var denied = false;
@@ -108,10 +116,43 @@ Future<void> main() async {
       'no partial files',
     );
     check(offlineAudioExtension('audio/mpeg') == 'mp3', 'MP3 suffix');
-    check(offlineAudioExtension('audio/mp4; codecs=mp4a') == 'm4a',
-        'M4A media type parameters');
+    check(
+      offlineAudioExtension('audio/mp4; codecs=mp4a') == 'm4a',
+      'M4A media type parameters',
+    );
     check(offlineAudioExtension('text/html') == null, 'reject HTML');
-    print('15 cache/offline checks passed');
+    final before = calls;
+    final inProgress = cache.fetch('Share', url('/ok'), {});
+    final tapped = cache.findForLocalUse(
+      'yt:Share',
+      'Share',
+      (_) async => null,
+    );
+    check(
+      (await tapped)?.path == (await inProgress)?.path && calls == before + 1,
+      'Download joins playback',
+    );
+    final deniedJob = cache.fetch('Denied', url('/reject'), {});
+    final deniedTap = cache.findForLocalUse(
+      'yt:Denied',
+      'Denied',
+      (_) async => null,
+    );
+    final states = await Future.wait(
+      [deniedJob, deniedTap].map((job) async {
+        try {
+          await job;
+          return 0;
+        } on RejectedAudio catch (e) {
+          return e.status;
+        }
+      }),
+    );
+    check(
+      states.every((s) => s == 403) && calls == before + 2,
+      'denied once without fallback',
+    );
+    print('17 cache/offline checks passed');
   } finally {
     await server.close(force: true);
     await root.delete(recursive: true);

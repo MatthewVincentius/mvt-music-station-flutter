@@ -101,7 +101,7 @@ class Offline {
     }
   }
 
-  static Future<File> save(TrackItem t) async {
+  static Future<File> save(TrackItem t, {ResolvedStream? playing}) async {
     final key = t.trackKey;
     if (!busy.add(key)) throw const OfflineFailure('busy');
     changes.value++;
@@ -114,11 +114,14 @@ class Offline {
           ? t.youtubeId
           : (key.startsWith('yt:') ? key.substring(3) : '');
       if (id.isEmpty) throw const OfflineFailure('source');
-      final resolved = await YtMusicApi.resolveAudioStream(
-        id,
-      ).timeout(const Duration(seconds: 25));
-      if(resolved.deniedStatus!=null)throw OfflineFailure('denied',resolved.deniedStatus);
-      final audio=resolved.stream;
+      // Reuse the active recording. Never try a different endpoint after denial.
+      var audio=playing;
+      if(audio==null){
+        final resolved = await YtMusicApi.resolveAudioStream(id,client:client)
+            .timeout(const Duration(seconds:25));
+        if(resolved.deniedStatus!=null)throw OfflineFailure('denied',resolved.deniedStatus);
+        audio=resolved.stream;
+      }
       if (audio == null || audio.url.scheme != 'https')
         throw const OfflineFailure('source');
       final req = http.Request('GET', audio.url)..headers.addAll(audio.headers);

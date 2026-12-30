@@ -56,6 +56,12 @@ class PlaybackCache {
     final saved = await findSaved(trackKey);
     if (saved != null) return saved;
     if (videoId.isEmpty) return null;
+    // A tap during startup should share the transfer already in progress.
+    final pending = _jobs[videoId];
+    if (pending != null) {
+      final file = await pending;
+      if (file != null) return file;
+    }
     return find(videoId);
   }
 

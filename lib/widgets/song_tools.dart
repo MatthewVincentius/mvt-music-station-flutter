@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -170,17 +171,21 @@ class _Tools extends State<SongTools>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Future<void> download() async {
-    final song = widget.song;
+  bool _saving = false;
+  Future<void> download({bool fromDevice=false}) async {
+    if(_saving)return;
+    final song=widget.song;
+    setState(()=>_saving=true);
     try {
-      // Desktop saves the complete local playback file rather than resolving
-      // the same recording twice. Use an already available file first.
-      final source = await widget.player.localAudioFor(song);
-      if (source != null) {
-        await Offline.importAudio(song, source);
-      } else {
-        // Preserve the existing offline workflow for available sources.
-        await Offline.save(song);
+      if(fromDevice){
+        final pick=await FilePicker.platform.pickFiles(
+          type:FileType.custom,allowedExtensions:Offline.supportedAudioExtensions,
+        );
+        final path=pick?.files.single.path;
+        if(path==null)return;
+        await Offline.importAudio(song,File(path));
+      }else{
+        await widget.player.downloadTrack(song);
       }
       if (mounted && id == song.trackKey) {
         setState(() => saved = true);
@@ -194,8 +199,9 @@ class _Tools extends State<SongTools>
           'busy' => tr('Penyimpanan sedang berjalan.', 'Save already in progress.'),
           'source' => tr('Sumber tidak menyediakan file audio lengkap untuk disimpan.',
               'The source has no complete downloadable audio file.'),
-          'denied' => tr('Sumber tidak mengizinkan unduhan (HTTP $status).',
-              'The source does not permit this download (HTTP $status).'),
+          'restricted' => tr('Akses ditolak. Tahan Unduh untuk memilih audio sendiri.', 'Access denied. Hold Download to select your audio file.'),
+          'denied' => tr('Unduhan ditolak (HTTP $status). Tahan Unduh untuk memilih audio sendiri.',
+              'Download denied (HTTP $status). Hold Download to select your audio file.'),
           'http' => tr('Unduhan gagal (HTTP $status).', 'Download failed (HTTP $status).'),
           'unsupported' => tr('Format audio unduhan tidak didukung.',
               'Unsupported download audio format.'),
@@ -209,6 +215,8 @@ class _Tools extends State<SongTools>
         };
         message(msg);
       }
+    } finally {
+      if(mounted)setState(()=>_saving=false);
     }
   }
 
@@ -309,7 +317,7 @@ class _Tools extends State<SongTools>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final busy = Offline.busy.contains(id);
+    final busy = _saving || Offline.busy.contains(id);
     final now = widget.player.position.inMilliseconds;
     final index = open && widget.active
         ? rows.lastIndexWhere((c) => c.ms != null && c.ms! <= now)
@@ -334,7 +342,8 @@ class _Tools extends State<SongTools>
           spacing: 6,
           children: [
             TextButton.icon(
-              onPressed: busy || saved ? null : download,
+              onPressed: busy || saved ? null : () => download(),
+              onLongPress: busy || saved ? null : () => download(fromDevice:true),
               icon: Icon(saved ? Icons.offline_pin : Icons.download_outlined),
               label: Text(
                 saved
