@@ -78,6 +78,25 @@ void main() {
   ]);
   check(episodeChoice != null && !episodeChoice.timed,
       'anime video uploader differs from performer');
+  final theme = {
+    'trackName': 'DAYS of DASH', 'artistName': 'Konomi Suzuki',
+    'duration': 251,
+    'syncedLyrics': List.generate(13, (i) =>
+        '[0${i ~/ 3}:${(i % 3 * 20).toString().padLeft(2, '0')}.25]line $i').join('\n'),
+  };
+  check(chooseLyrics(episode, [theme])?.lines.last.ms == 240250,
+      'full ending retains timing with a different uploader');
+  check(chooseLyrics(episode, [{...theme, 'duration': 230}]) == null,
+      'reject a different length with an unknown uploader');
+  check(chooseLyrics(LyricsSignature.fromMetadata(
+      'Anime ED \u300cDAYS of DASH\u300d Full Live', 'Uploader', 249),
+      [theme])?.timed == false, 'live ending does not use studio timestamps');
+  final other = LyricsSignature.fromMetadata('Night Train', 'Another channel', 250);
+  final train = {...theme, 'trackName': 'Night Train', 'artistName': 'Example'};
+  check(chooseLyrics(other, [train])?.timed == true, 'ordinary upload');
+  check(chooseLyrics(other, [{...train, 'syncedLyrics':
+      '[00:00]a\n[00:01]b\n[00:02]c\n[00:03]d\n[00:04]e\n[00:05]f'}])
+      ?.timed == false, 'reject truncated timestamps');
   final liveSignature = LyricsSignature.fromMetadata(
     'LiSA - \u7d05\u84ee\u83ef / THE FIRST TAKE', 'THE FIRST TAKE', 330,
   );
@@ -89,5 +108,5 @@ void main() {
   ]);
   check(liveResult != null && !liveResult.timed && liveResult.lines.first.ms == null,
       'live version shows untimed text, never uses shorter studio timing');
-  print('16 lyric checks passed');
+  print('21 lyric checks passed');
 }

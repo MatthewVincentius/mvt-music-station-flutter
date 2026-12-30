@@ -111,6 +111,7 @@ class LyricsChoice {
 
 LyricsChoice? chooseLyrics(LyricsSignature sig, Iterable<Object?> records) {
   LyricsChoice? best;
+  int? bestEndGap;
   for (final raw in records) {
     if (raw is! Map || raw['instrumental'] == true) continue;
     final name = _norm((raw['trackName'] ?? raw['name'] ?? '').toString());
@@ -132,15 +133,24 @@ LyricsChoice? chooseLyrics(LyricsSignature sig, Iterable<Object?> records) {
     final d = raw['duration'];
     final close = sig.duration > 0 && d is num &&
         (d - sig.duration).abs() <= 3;
-    // Reject weak title/artist matches; exact song title plus close duration
-    // can still provide untimed text for a video uploaded by another channel.
     if (!artistMatch && !(exact && close)) continue;
-    final synced = parseLyrics((raw['syncedLyrics'] ?? '').toString())
-        .where((c) => c.text.trim().isNotEmpty).toList();
+    final timeline = parseLyrics((raw['syncedLyrics'] ?? '').toString());
+    final synced = timeline.where((c) => c.text.trim().isNotEmpty).toList();
     final plain = parseLyrics((raw['plainLyrics'] ?? '').toString())
         .where((c) => c.text.trim().isNotEmpty).toList();
-    final timed = !sig.alternate && artistMatch && close &&
-        synced.where((c) => c.ms != null).length >= 3;
+    // Channels often differ from performers. Require stronger duration
+    // and timeline evidence when the performer cannot be verified.
+    final ordered = synced.length >= 3 &&
+        synced.every((c) => c.ms != null) &&
+        Iterable.generate(synced.length - 1).every(
+            (i) => synced[i].ms! < synced[i + 1].ms!);
+    final uploaderMatch = exact && d is num &&
+        (d - sig.duration).abs() <= 2 && ordered &&
+        synced.length >= 6 && synced.first.ms! < sig.duration * 400 &&
+        synced.last.ms! >= sig.duration * 750 &&
+        synced.last.ms! <= sig.duration * 1000;
+    final timed = !sig.alternate && close && ordered &&
+        (artistMatch || uploaderMatch);
     final lines = timed
         ? synced
         : (plain.isNotEmpty ? plain : synced)
@@ -148,7 +158,13 @@ LyricsChoice? chooseLyrics(LyricsSignature sig, Iterable<Object?> records) {
     if (lines.isEmpty) continue;
     final score = (exact ? 16 : 5) + (artistMatch ? 16 : 0) +
         (close ? 8 : 0) + (timed ? 12 : 0);
-    if (best == null || score > best.score) {
+    // Prefer the closest end marker when equally strong timelines exist.
+    final gap = timed && timeline.last.ms != null
+        ? (timeline.last.ms! - sig.duration * 1000).abs() : null;
+    if (best == null || score > best.score ||
+        (score == best.score && gap != null &&
+            (bestEndGap == null || gap < bestEndGap))) {
+      bestEndGap = gap;
       best = LyricsChoice(lines, score, timed);
     }
   }
