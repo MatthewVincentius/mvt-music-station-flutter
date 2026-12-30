@@ -1,0 +1,81 @@
+import 'dart:io';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart';
+import '../models/track.dart';
+import 'db_service.dart';
+import 'ytmusic_api.dart';
+
+class Offline {
+  static final changes = ValueNotifier<int>(0);
+  static final busy = <String>{};
+  static Future<Directory> folder() async => Directory(
+      '${(await getApplicationSupportDirectory()).path}/offline').create(recursive:true);
+
+  static Future<File?> find(String key) async {
+    final db = await DbService.db;
+    final rows = await db.query('downloads', where:'id=?', whereArgs:[key]);
+    if(rows.isEmpty) return null;
+    final file = File('${(await folder()).path}/${rows.first["file"]}');
+    if(await file.exists()) return file;
+    await db.delete('downloads', where:'id=?',whereArgs:[key]);
+    return null;
+  }
+
+  static Future<List<TrackItem>> list() async {
+    final rows = await (await DbService.db).query('downloads',orderBy:'rowid DESC');
+    return rows.map((r)=>TrackItem.fromMap(jsonDecode(r['track'] as String))).toList();
+  }
+
+  static Future<void> remove(String key) async {
+    final f=await find(key);
+    if(f!=null) await f.delete();
+    await (await DbService.db).delete('downloads',where:'id=?',whereArgs:[key]);
+    changes.value++;
+  }
+
+  static Future<File> save(TrackItem t) async {
+    final key=t.trackKey;
+    if(!busy.add(key)) throw StateError('busy');
+    changes.value++;
+    final client=http.Client();
+    File? part;
+    try {
+      final local=await find(key);
+      if(local!=null) return local;
+      final id=t.youtubeId.isEmpty ? key.replaceFirst('yt:', '') : t.youtubeId;
+      final audio=(await YtMusicApi.resolveAudioStream(id).timeout(const Duration(seconds:25))).stream;
+      if(audio==null || audio.url.scheme!='https') throw StateError('unavailable');
+      final req=http.Request('GET',audio.url)..headers.addAll(audio.headers);
+      req.headers.removeWhere((k,_)=>k.toLowerCase()=='range');
+      final response=await client.send(req).timeout(const Duration(seconds:30));
+      final type=response.headers['content-type']??'';
+      if(response.statusCode!=200 || (!type.startsWith('audio/') && !type.contains('octet-stream'))) {
+        throw StateError('audio unavailable');
+      }
+      final ext=type.contains('webm')?'webm':'m4a';
+      final name='${sha256.convert(utf8.encode(key))}.$ext';
+      final path='${(await folder()).path}/$name';
+      part=File('$path.part');
+      await response.stream.timeout(const Duration(seconds:30)).pipe(part.openWrite());
+      final size=await part.length();
+      if(size==0 || (response.contentLength!=null && size!=response.contentLength)) throw StateError('incomplete');
+      final file=await part.rename(path);
+      try {
+        await (await DbService.db).insert('downloads',{'id':key,'file':name,'track':jsonEncode(t.toMap())},conflictAlgorithm:ConflictAlgorithm.replace);
+      } catch (_) {
+        await file.delete();
+        rethrow;
+      }
+      return file;
+    } finally {
+      client.close();
+      busy.remove(key);
+      changes.value++;
+      if(part!=null && await part.exists()) await part.delete();
+    }
+  }
+}

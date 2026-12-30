@@ -1,48 +1,30 @@
-# MVT Music Station Mobile v2.0.2+33 — Flutter (Android & iOS)
+<img src="assets/images/mvt_logo.png" width="230" alt="MVT Music Station">
 
-Aplikasi pemutar musik mobile berbasis Flutter dengan tampilan OLED Bento, dukungan background playback, dan build otomatis via GitHub Actions.
+# MVT Music Station Mobile
 
-## Fitur Utama
+Pemutar musik untuk Android dan iOS dengan antrean, kontrol media layar kunci, koleksi offline, dan lirik yang dapat disunting.
 
-- **Bebas iklan dan tidak berbayar**
-- **Audio & Background Playback (`just_audio` + `audio_service` + `audio_session`)**: tetap berputar saat layar mati atau aplikasi diminimize, lengkap dengan kontrol notifikasi dan dukungan `youtube_explode_dart`.
-- **Adaptive OLED Bento UI (Dark & Light Mode)**: pilihan mode **Dark (`#000000`)** dan **Light (Classic Tinted Glass)** yang konsisten di seluruh halaman Settings, Home, Now Playing, dan Library.
-- **Floating Mini-Player & Bottom Navigation**: konten mengalir mulus di belakang sudut membulat floating Mini-Player, plus **swipe kiri/kanan** untuk menghentikan lagu dan mengosongkan antrean seketika.
-- **Sync Akun YouTube Music & Spotify (`sqflite` + `webview_flutter`)**: otomatis membaca cookies dan menyimpan playlist, lagu disukai, serta riwayat pemutaran secara lokal.
-- **Fitur Tambahan:**
-  - **20 Tema Dinamis & Visualizer LED Gradasi** (10 gradasi + 10 warna solid).
-  - **Seamless One-Way Marquee** & indikator **Loading Audio** (`MEMUAT AUDIO...` / `LOADING...`).
-  - **Manajemen Playlist Lengkap**: buat, **Ubah Nama (Rename)**, hapus playlist, serta tombol `+ Playlist` dan `♥ Like` langsung dari Mini-Player & Now Playing.
-  - Pilihan bahasa **ID / EN** dan ikon aplikasi terbaru (emblem M/T/V).
+[Unduhan](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/latest) · [Catatan versi](CHANGELOG.md) · [Desktop](https://github.com/MatthewVincentius/mvt-music-station-desktop)
 
-## CARA INSTALASI
+## Instalasi
 
-### Cara 1 (Paling Cepat — Login Langsung)
+| Platform | Paket | Persyaratan |
+| --- | --- | --- |
+| Android | MVT-Music-Station.apk | Android 7 atau lebih baru. Buka APK dari halaman Releases. |
+| iOS | MVT-Music-Station-iOS-unsigned.ipa | iOS 15 atau lebih baru. Tanda tangani dengan identitas Apple dan profil provisioning yang sesuai sebelum memasang. |
 
-1. Unduh file `app-release.apk` terbaru dari tab **Actions** (artifact `MVT-Music-Station-Android-APK`) atau **Releases**.
-2. Install `.apk` di HP Android (izinkan *Install from unknown sources* bila diminta).
-3. Buka aplikasi, masuk ke **Pengaturan / Settings**, lalu tekan **WebView Login** pada **YouTube Music Cookies** (dan opsional **Spotify Cookies**).
+## Mendengarkan musik
 
-### Cara 2 (Import `cookies.txt`)
+Cari lagu melalui **Cari**, lalu buka **Putar** untuk melihat antrean dan mengatur pengulangan. Pilih **Unduh** untuk menyimpan lagu yang tersedia dan boleh Anda simpan. Di **Pustaka → Offline**, ketuk lagu untuk memutar koleksi lokal atau gunakan ikon hapus untuk mengosongkan ruang.
 
-1. Unduh & install `app-release.apk` terbaru.
-2. Pasang ekstensi browser: [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc?pli=1)
-3. Buka **YouTube Music** di browser lalu login ke akun kamu.
-4. Setelah berada di beranda, klik ekstensi tersebut dan **export cookies** (`cookies.txt`), lalu pindahkan file ke HP.
-5. Buka aplikasi **MVT Music Station** dan masuk ke **Pengaturan / Settings**.
-6. Pilih **Import cookies.txt**, lalu arahkan ke file `cookies.txt` yang sudah disimpan di HP.
+## Lirik
 
-## Tips Background Playback (Android)
+Pilih **Lirik** untuk mencari teks dan penanda waktu melalui LRCLIB. Tampilan Latin menggunakan pemisahan kata Jepang. Ketuk baris yang memiliki waktu untuk berpindah ke bagian tersebut. Gunakan **Edit** untuk menambahkan teks sendiri. Pertahankan jumlah baris saat memperbaiki ejaan agar waktunya tetap sama.
 
-Agar musik tetap jalan saat layar mati atau aplikasi di-minimize (Xiaomi/Redmi, Infinix, Oppo/Realme, Vivo, dll.):
-- Izinkan **Notifikasi**.
-- Atur **Battery Saver / Penghemat Baterai** ke **Unrestricted / Tidak dibatasi**.
-- Aktifkan **Autostart** bila tersedia di pengaturan sistem.
+**AI Sync** bersifat eksperimental. Unduh lagu terlebih dahulu. Aplikasi mengunduh model Whisper Tiny saat pertama digunakan dan memproses suara di perangkat dalam potongan 30 detik. Biarkan halaman Putar terbuka. Menyembunyikan panel menghentikan proses setelah potongan yang berjalan selesai. Jika kecocokan tidak cukup, waktu sebelumnya dipertahankan. Hasil transkripsi dapat keliru, terutama pada rekaman live.
 
-## Build Otomatis (GitHub Actions)
+## Pengembangan
 
-Setiap `push` ke branch `main` otomatis membangun APK Android dan IPA iOS (unsigned) melalui `.github/workflows/build.yml` (termasuk generate ikon lewat `flutter_launcher_icons`).
+Gunakan Flutter stable dan Java 17 untuk Android. Build iOS memerlukan macOS dan Xcode. [Workflow build](.github/workflows/build.yml) membangkitkan proyek platform, memasang dependensi, menyiapkan layanan audio dan integrasi Android, lalu membuat APK serta IPA tanpa tanda tangan. Gunakan **Actions → Build MVT Music Station → Run workflow** untuk mengulang build dari branch yang dipilih.
 
-Setelah centang hijau di tab **Actions**, unduh dari bagian **Artifacts**:
-- `MVT-Music-Station-Android-APK` → `app-release.apk`
-- `MVT-Music-Station-iOS-IPA` → `MVT-Music-Station-iOS-unsigned.ipa`
+SQLite menyimpan pustaka dan teks lirik. File audio berada di direktori data aplikasi. Menghapus data aplikasi dapat menghapus unduhan. Jangan sertakan cookie atau token akun dalam laporan masalah.

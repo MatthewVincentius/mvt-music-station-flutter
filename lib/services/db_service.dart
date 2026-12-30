@@ -4,6 +4,10 @@ import '../models/track.dart';
 
 class DbService {
   static Database? _db;
+  static Future<void> _mediaTables(Database db) async {
+    await db.execute('CREATE TABLE IF NOT EXISTS downloads (id TEXT PRIMARY KEY, track TEXT NOT NULL, file TEXT NOT NULL)');
+    await db.execute('CREATE TABLE IF NOT EXISTS lyrics (id TEXT PRIMARY KEY, body TEXT NOT NULL)');
+  }
 
   static Future<Database> get db async {
     if (_db != null) return _db!;
@@ -11,8 +15,12 @@ class DbService {
     final dbPath = p.join(dir, 'mvt-music-station.sqlite');
     _db = await openDatabase(
       dbPath,
-      version: 1,
+      version: 2,
+      onUpgrade: (db, old, next) async {
+        if (old < 2) await _mediaTables(db);
+      },
       onCreate: (database, version) async {
+        await _mediaTables(database);
         await database.execute('''
           CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,

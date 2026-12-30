@@ -1,3 +1,4 @@
+import 'offline.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -625,11 +626,23 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     notifyListeners();
 
     try {
+      final cached = await Offline.find(track.trackKey);
+      if (currentTrack?.trackKey != track.trackKey) return;
+      if (cached != null) {
+        if (_iframeReady) await webViewController?.runJavaScript('window.mvtPause();');
+        _useNative = true;
+        engineLabel = 'Offline';
+        await _player.setFilePath(cached.path);
+        await _player.setVolume(volume);
+        unawaited(_player.play());
+        await DbService.addHistory(track);
+        return;
+      }
       var vid = track.youtubeId.isNotEmpty
           ? track.youtubeId
           : (track.source == 'youtube' ? track.trackKey.replaceFirst('yt:', '') : '');
       if (vid.isEmpty && track.source == 'spotify') {
-        final cleanArtist = track.artist.split('•').first.trim();
+        final cleanArtist = track.artist.trim();
         final hits = await YtMusicApi.searchMusic('$cleanArtist ${track.title}');
         if (hits.isNotEmpty && hits.first.youtubeId.isNotEmpty) {
           vid = hits.first.youtubeId;
@@ -668,7 +681,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
             engineLabel = 'NP';
             await _player.setAudioSource(AudioSource.uri(Uri.parse(npUrl)));
             await _player.setVolume(volume);
-            await _player.play();
+            unawaited(_player.play());
             playedNative = true;
           }
         } catch (_) {
@@ -692,7 +705,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
               AudioSource.uri(resolved.stream!.url, headers: resolved.stream!.headers),
             );
             await _player.setVolume(volume);
-            await _player.play();
+            unawaited(_player.play());
             playedNative = true;
           }
         } catch (_) {
@@ -720,7 +733,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
             engineLabel = 'YTEX';
             await _player.setAudioSource(AudioSource.uri(best.url));
             await _player.setVolume(volume);
-            await _player.play();
+            unawaited(_player.play());
             playedNative = true;
           }
         } catch (_) {
@@ -763,7 +776,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       if (isPlaying) {
         await _player.pause();
       } else {
-        await _player.play();
+        unawaited(_player.play());
       }
       return;
     }
@@ -799,7 +812,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     if (repeat && currentIndex >= 0) {
       await seek(Duration.zero);
       if (_useNative) {
-        await _player.play();
+        unawaited(_player.play());
       } else {
         await webViewController?.runJavaScript('window.mvtPlay();');
       }

@@ -1,3 +1,4 @@
+import 'widgets/song_tools.dart';
 import 'screens/search_screen.dart';
 import 'widgets/hidden_yt_player.dart';
 import 'package:flutter/material.dart';
@@ -970,6 +971,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(14, 14, 14, _audio.currentTrack != null ? 172 : 100),
         children: [
+          OfflineLibrary(_audio, _lang == 'en', _palette.c1),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -1192,6 +1194,11 @@ class _MvtMobileAppState extends State<MvtMobileApp> {
               ),
             ],
           ),
+        ),
+        if (cur != null) _bentoCard(
+          accent: _palette.c1,
+          padding: const EdgeInsets.all(12),
+          child: SongTools(_audio, cur, _palette.c1, _lang == 'en', _tab == 2, key: ValueKey(cur.trackKey)),
         ),
         _bentoCard(
           accent: _palette.c3,

@@ -396,6 +396,13 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" ios/Runner/Info.plist || true
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" ios/Runner/Info.plist || true
 
+      - name: Configure iOS 15 for audio decoding
+        run: |
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          if [ -f ios/Podfile ]; then
+            sed -i '' "s/^#* *platform :ios.*/platform :ios, '15.0'/" ios/Podfile
+          fi
+
       - name: Build iOS app (no codesign)
         run: flutter build ios --release --no-codesign
 
@@ -441,7 +448,8 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}
           name: MVT Music Station v${{ steps.ver.outputs.version }}
           make_latest: "true"
-          generate_release_notes: true
+          body_path: CHANGELOG.md
+          generate_release_notes: false
           files: release-assets/MVT-Music-Station.apk
 
   publish-ios-release:
@@ -473,5 +481,6 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}
           name: MVT Music Station v${{ steps.ver.outputs.version }}
           make_latest: "true"
-          generate_release_notes: true
+          body_path: CHANGELOG.md
+          generate_release_notes: false
           files: release-assets/MVT-Music-Station-iOS-unsigned.ipa
