@@ -70,22 +70,26 @@ class MvtAudioController extends ChangeNotifier {
     }
   }
 
-  void _fail(int id) {
+  PlaybackIssue issue = PlaybackIssue.start;
+  Duration _resumeAt = Duration.zero;
+  void _fail(int id, [PlaybackIssue? reason]) {
     if (!_attempt.current(id)) return;
     _invalidate();
     _useNative = false;
     unawaited(_player.stop().catchError((Object _) {}));
     isLoading = false;
     isPlaying = false;
-    errorMessage = 'Playback failed';
+    issue = reason ?? PlaybackIssue.timeout;
+    errorMessage = issue.name;
     notifyListeners();
   }
 
   void _progress(Duration pos) {
-    if (pos <= position || (_useNative ? !_player.playing || !_nativeReady : !isPlaying)) return;
+    if (pos <= _resumeAt || pos <= position || (_useNative ? !_player.playing || !_nativeReady : !isPlaying)) return;
     if (_attempt.waiting) {
       _signal(true);
       _attempt.started();
+      _resumeAt=Duration.zero;
       _cancelResolver();
       isPlaying = true;
       isLoading = false;
@@ -100,7 +104,7 @@ class MvtAudioController extends ChangeNotifier {
     if (_attempt.waiting) return;
     final id = _request;
     if (isLoading) {
-      _stall ??= Timer(const Duration(seconds: 12), () => _fail(id));
+      _stall ??= Timer(const Duration(seconds: 12), () => _fail(id, PlaybackIssue.buffering));
     } else {
       _stall?.cancel();
       _stall = null;
@@ -112,10 +116,12 @@ class MvtAudioController extends ChangeNotifier {
     unawaited(
       _player.play().catchError((Object e) {
         if (source != _source || !_attempt.current(id)) return;
-        if (_attempt.waiting) {
+        if (PlaybackIssue.classify(e, started:false)==PlaybackIssue.denied) {
+          _fail(_request,PlaybackIssue.denied);
+        } else if (_attempt.waiting) {
           _signal(false);
         } else {
-          _fail(id);
+          _fail(id, PlaybackIssue.classify(e, started: true));
         }
       }),
     );
@@ -126,12 +132,12 @@ class MvtAudioController extends ChangeNotifier {
     final source = ++_source;
     _useNative = true;
     _nativeReady = false;
-    position = Duration.zero;
+    position = _resumeAt;
     duration = Duration.zero;
     final first = Completer<bool>();
     _firstAudio = first;
     try {
-      await _player.setAudioSource(input).timeout(const Duration(seconds: 4));
+      await _player.setAudioSource(input,initialPosition:_resumeAt).timeout(const Duration(seconds: 4));
       if (!_attempt.current(id)) return false;
       await _player.setVolume(volume).timeout(const Duration(seconds: 1));
       if (!_attempt.current(id)) return false;
@@ -139,7 +145,12 @@ class MvtAudioController extends ChangeNotifier {
       _nativeReady = true;
       _playNative(id);
       if (await first.future.timeout(const Duration(seconds: 3))) return true;
-    } catch (_) {}
+    } catch (error) {
+      if (_attempt.current(id) && PlaybackIssue.classify(error, started:false)==PlaybackIssue.denied) {
+        _fail(id,PlaybackIssue.denied);
+        return false;
+      }
+    }
     if (_attempt.current(id) && source == _source) {
       _source++;
       _nativeReady = false;
@@ -211,10 +222,12 @@ class MvtAudioController extends ChangeNotifier {
       (_) {},
       onError: (Object error) {
         if (!_useNative || !_nativeReady) return;
-        if (_attempt.waiting) {
+        if (PlaybackIssue.classify(error, started:false)==PlaybackIssue.denied) {
+          _fail(_request,PlaybackIssue.denied);
+        } else if (_attempt.waiting) {
           _signal(false);
         } else {
-          _fail(_request);
+          _fail(_request, PlaybackIssue.classify(error, started: true));
         }
       },
     );
@@ -381,6 +394,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       final type = data['t'] as String?;
       if (type == 'ready') {
         _iframeReady = true;
+        if (_resumeAt > Duration.zero) {
+          final sec=_resumeAt.inMilliseconds/1000;
+          unawaited(webViewController?.runJavaScript('window.mvtSeek($sec);').catchError((Object _){}));
+        }
       } else if (type == 'state') {
         final s = (data['s'] as num?)?.toInt() ?? -1;
         if (_attempt.waiting && s != 1) return;
@@ -412,7 +429,12 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         _maybeReportHistory(currentTrack, position, duration);
         notifyListeners();
       } else if (type == 'error') {
-        _fail(_request);
+        final code = data['code']?.toString();
+        _fail(_request, switch(code){
+          '101'||'150'=>PlaybackIssue.denied,
+          '100'=>PlaybackIssue.unavailable,
+          _=>_attempt.waiting?PlaybackIssue.start:PlaybackIssue.interrupted,
+        });
       }
     } catch (_) {}
   }
@@ -740,7 +762,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     return out;
   }
 
-  Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue}) async {
+  Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue, Duration resumeAt=Duration.zero}) async {
     if (contextQueue != null && contextQueue.isNotEmpty) {
       queue = List.of(contextQueue);
       final idx = queue.indexWhere((t) => t.trackKey == track.trackKey);
@@ -760,11 +782,12 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     );
     final id = _attempt.begin(const Duration(seconds: 20), _fail);
     _request = id;
+    _resumeAt = resumeAt;
     _useNative = false;
     isPlaying = false;
     errorMessage = null;
     isLoading = true;
-    position = Duration.zero;
+    position = resumeAt;
     duration = Duration.zero;
     notifyListeners();
 
@@ -806,7 +829,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           }
         }
       }
-      if (vid.isEmpty) throw Exception('Video ID kosong');
+      if (vid.isEmpty) { _fail(id, PlaybackIssue.unavailable); return; }
 
       final local = await _cache.find(vid);
       if (!_attempt.current(id)) return;
@@ -844,11 +867,16 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
               if (active()) _cancelResolver();
             });
             try {
-              final audio = (await YtMusicApi.resolveAudioStream(
+              final resolved = await YtMusicApi.resolveAudioStream(
                 vid,
                 client: client,
                 isActive: active,
-              )).stream;
+              );
+              if(active() && resolved.deniedStatus!=null){
+                _fail(id,PlaybackIssue.denied);
+                return null;
+              }
+              final audio=resolved.stream;
               if (audio == null || !active()) return null;
               return (audio.url, audio.headers, 'EXO');
             } finally {
@@ -885,7 +913,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
                 return false;
               }
               streamOnly = true;
-            } on RejectedAudio {
+            } on RejectedAudio catch (e) {
+              if(e.status==401 || e.status==403) _fail(id,PlaybackIssue.denied);
               return false;
             }
           }
@@ -905,8 +934,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       }
       unawaited(DbService.addHistory(track).catchError((Object _) {}));
       unawaited(_refillQueueIfNeeded(track));
-    } catch (_) {
-      _fail(id);
+    } catch (error) {
+      _fail(id,PlaybackIssue.classify(error, started:false));
     }
   }
 
@@ -925,7 +954,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
   Future<void> retry() async {
     final track = currentTrack;
-    if (track != null) await playTrack(track);
+    if (track != null) {
+      final resume = errorMessage == null ? Duration.zero : retryPoint(position,duration);
+      await playTrack(track,resumeAt:resume);
+    }
   }
 
   Future<void> togglePlay() async {

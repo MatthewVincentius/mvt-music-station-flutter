@@ -114,9 +114,11 @@ class Offline {
           ? t.youtubeId
           : (key.startsWith('yt:') ? key.substring(3) : '');
       if (id.isEmpty) throw const OfflineFailure('source');
-      final audio = (await YtMusicApi.resolveAudioStream(
+      final resolved = await YtMusicApi.resolveAudioStream(
         id,
-      ).timeout(const Duration(seconds: 25))).stream;
+      ).timeout(const Duration(seconds: 25));
+      if(resolved.deniedStatus!=null)throw OfflineFailure('denied',resolved.deniedStatus);
+      final audio=resolved.stream;
       if (audio == null || audio.url.scheme != 'https')
         throw const OfflineFailure('source');
       final req = http.Request('GET', audio.url)..headers.addAll(audio.headers);

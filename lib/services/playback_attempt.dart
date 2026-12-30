@@ -62,3 +62,52 @@ class PlaybackAttempt {
     }
   }
 }
+
+enum PlaybackIssue {
+  denied,
+  unavailable,
+  timeout,
+  buffering,
+  network,
+  format,
+  interrupted,
+  start;
+
+  static PlaybackIssue classify(Object error, {required bool started}) {
+    final text = error.toString().toLowerCase();
+    if (RegExp(r'\b(401|403)\b|forbidden|unauthorized').hasMatch(text))
+      return denied;
+    if (RegExp(r'\b(404|410)\b|not found').hasMatch(text)) return unavailable;
+    if (error is TimeoutException || text.contains('timed out'))
+      return started ? buffering : timeout;
+    if (RegExp(r'network|socket|connection|host lookup|unknownhost')
+        .hasMatch(text))
+      return network;
+    if (RegExp(r'decod|unsupported format|unrecognizedinputformat')
+        .hasMatch(text))
+      return format;
+    return started ? interrupted : start;
+  }
+
+  String message(bool en) => switch (this) {
+    denied => en ? 'The source denied playback.' : 'Sumber menolak pemutaran.',
+    unavailable =>
+      en ? 'This recording is unavailable.' : 'Rekaman tidak tersedia.',
+    timeout =>
+      en ? 'Playback took too long to start.' : 'Waktu tunggu pemutaran habis.',
+    buffering => en ? 'Buffering timed out.' : 'Waktu tunggu buffering habis.',
+    network =>
+      en ? 'Check your network connection.' : 'Periksa koneksi internet.',
+    format =>
+      en ? 'Audio could not be decoded.' : 'Format audio tidak dapat dibaca.',
+    interrupted => en ? 'Playback was interrupted.' : 'Pemutaran terputus.',
+    start => en ? 'Playback could not start.' : 'Lagu gagal diputar.',
+  };
+}
+
+Duration retryPoint(Duration position, Duration duration) {
+  if (position <= Duration.zero ||
+      (duration > Duration.zero && position >= duration))
+    return Duration.zero;
+  return position;
+}

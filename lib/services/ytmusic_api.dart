@@ -21,7 +21,8 @@ class ResolvedStream {
 class StreamResolveResult {
   final ResolvedStream? stream;
   final String diagnostic;
-  const StreamResolveResult(this.stream, this.diagnostic);
+  final int? deniedStatus;
+  const StreamResolveResult(this.stream, this.diagnostic, [this.deniedStatus]);
 }
 
 class YtMusicApi {
@@ -840,6 +841,9 @@ class YtMusicApi {
               }),
             )
             .timeout(const Duration(seconds: 8));
+        if (res.statusCode == 401 || res.statusCode == 403) {
+          return StreamResolveResult(null,'denied',res.statusCode);
+        }
         if (res.statusCode != 200) {
           diag.add('$label:HTTP${res.statusCode}');
           continue;
@@ -897,6 +901,9 @@ class YtMusicApi {
             final probe = await api.send(request).timeout(const Duration(seconds: 3));
             await probe.stream.listen(null).cancel();
             lastProbe = probe.statusCode;
+            if (lastProbe == 401 || lastProbe == 403) {
+              return StreamResolveResult(null,'denied',lastProbe);
+            }
             if (probe.statusCode == 200 || probe.statusCode == 206) {
               return StreamResolveResult(ResolvedStream(uri, playHeaders), '$label:OK');
             }

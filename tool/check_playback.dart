@@ -75,17 +75,53 @@ Future<void> main() async {
   // Removing the app task must also cancel a pending startup so a late
   // provider response cannot restart audio after the user closes the app.
   final pendingStop = Completer<String?>();
-  final stopped = a.trySources<String>(
-    begin(),
-    [() => pendingStop.future],
-    (v) async {
-      calls.add(v);
-      return true;
-    },
-  );
+  final stopped = a.trySources<String>(begin(), [() => pendingStop.future], (
+    v,
+  ) async {
+    calls.add(v);
+    return true;
+  });
   a.cancel();
   pendingStop.complete('after task removed');
-  check(!await stopped && !a.waiting && !calls.contains('after task removed'),
-      'task removal cancels pending startup');
-  print('8 playback checks passed');
+  check(
+    !await stopped && !a.waiting && !calls.contains('after task removed'),
+    'task removal cancels pending startup',
+  );
+  check(
+    PlaybackIssue.classify('HTTP 403', started: true) == PlaybackIssue.denied,
+    'access denied',
+  );
+  check(
+    PlaybackIssue.classify(TimeoutException('load'), started: false) ==
+        PlaybackIssue.timeout,
+    'timeout',
+  );
+  check(
+    PlaybackIssue.classify(TimeoutException('buffer'), started: true) ==
+        PlaybackIssue.buffering,
+    'stall',
+  );
+  check(
+    PlaybackIssue.classify('decoder', started: true) == PlaybackIssue.format,
+    'format',
+  );
+  check(
+    PlaybackIssue.classify('unknown', started: true) ==
+        PlaybackIssue.interrupted,
+    'interrupted',
+  );
+  check(
+    retryPoint(
+          const Duration(seconds: 9),
+          const Duration(minutes: 3),
+        ).inSeconds ==
+        9,
+    'resume at nine seconds',
+  );
+  check(
+    retryPoint(const Duration(seconds: 9), const Duration(seconds: 9)) ==
+        Duration.zero,
+    'restart at end',
+  );
+  print('15 playback checks passed');
 }

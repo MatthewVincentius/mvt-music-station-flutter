@@ -90,7 +90,7 @@ class PlaybackCache {
           response.statusCode == 403 ||
           response.statusCode == 404 ||
           response.statusCode == 410) {
-        throw const RejectedAudio();
+        throw RejectedAudio(response.statusCode);
       }
       final bytes = response.contentLength;
       if (response.statusCode != 200 || bytes <= 10000 || bytes > limit ~/ 3)
@@ -169,5 +169,6 @@ class PlaybackCache {
 }
 
 class RejectedAudio implements Exception {
-  const RejectedAudio();
+  final int status;
+  const RejectedAudio([this.status=0]);
 }

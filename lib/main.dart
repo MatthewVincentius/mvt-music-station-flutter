@@ -72,12 +72,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
       _showingError = true;
       _messenger.currentState?.showSnackBar(
         SnackBar(
-          content: Text(
-            tr(
-              'Lagu gagal diputar. Periksa koneksi atau coba lagi.',
-              'Playback failed. Check your connection or retry.',
-            ),
-          ),
+          content: Text(_audio.issue.message(_lang=='en')),
           action: SnackBarAction(label: tr('Coba lagi', 'Retry'), onPressed: _audio.retry),
           duration: const Duration(seconds: 8),
         ),
@@ -1196,7 +1191,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                 TextButton.icon(
                   onPressed: _audio.retry,
                   icon: const Icon(Icons.refresh),
-                  label: Text(tr('Gagal memutar. Coba lagi', 'Playback failed. Retry')),
+                  label: Text(_audio.issue.message(_lang=='en')+' '+tr('Coba lagi','Retry')),
                 ),
               ],
               const SizedBox(height: 10),
