@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: mobile-${{ github.ref }}
+  group: ${{ github.ref_name == 'fix/contextual-readings-210' && format('mobile-romaji-qa-{0}', github.ref) || format('mobile-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
@@ -395,6 +395,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Measure actual Japanese dictionary conversion
+        timeout-minutes: 7
         run: dart tool/check_japanese_readings.dart
 
   build-ios:
