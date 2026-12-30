@@ -50,7 +50,7 @@ class Offline {
   static final _covers = <String,Future<File?>>{};
   static Future<File?> cover(TrackItem t) => _covers.putIfAbsent(t.trackKey,
       () => _queuedCover(t).catchError((Object _) => null)
-          .whenComplete(() => _covers.remove(t.trackKey)));
+          .whenComplete(() { _covers.remove(t.trackKey); }));
 
   static Future<File?> _queuedCover(TrackItem t) async {
     final local = await _image(t.trackKey);
