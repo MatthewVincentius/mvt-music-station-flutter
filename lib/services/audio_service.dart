@@ -70,6 +70,7 @@ class MvtAudioController extends ChangeNotifier {
     }
   }
 
+  bool _testInterruption = true;
   PlaybackIssue issue = PlaybackIssue.start;
   Duration _resumeAt = Duration.zero;
   void _fail(int id, [PlaybackIssue? reason]) {
@@ -256,6 +257,13 @@ class MvtAudioController extends ChangeNotifier {
       if (!_nativeReady) return;
       _progress(pos);
       position = pos;
+      // Debug fixture only: inject one interruption after the ninth second.
+      if (_testInterruption && currentTrack?.youtubeId == 'MVTtest004D' && pos.inSeconds >= 9) {
+        _testInterruption = false;
+        _fail(_request, PlaybackIssue.interrupted);
+        return;
+      }
+
       _maybeReportHistory(currentTrack, position, duration);
       notifyListeners();
     });
