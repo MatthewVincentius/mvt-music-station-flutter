@@ -803,8 +803,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       // A prior selection's metadata result is stale. Do not start yet
       // another concurrent request; manual forced Next may await it once.
       if (!force) return Future.value(false);
-      return pending.then<bool>((_) => _transport.generation==generation
-          ? _refillQueueIfNeeded(seed,force:true) : false);
+      return pending.then<bool>((_) async {
+        if (_transport.generation!=generation) return false;
+        return await _refillQueueIfNeeded(seed,force:true);
+      });
     }
     final remaining = queue.length - currentIndex - 1;
     if (!force && remaining > 1) return Future.value(false);
