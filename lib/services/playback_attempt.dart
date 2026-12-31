@@ -71,6 +71,7 @@ enum PlaybackIssue {
   network,
   format,
   interrupted,
+  providerIdentity,
   start;
 
   static PlaybackIssue classify(Object error, {required bool started}) {
@@ -101,6 +102,7 @@ enum PlaybackIssue {
     format =>
       en ? 'Audio could not be decoded.' : 'Format audio tidak dapat dibaca.',
     interrupted => en ? 'Playback was interrupted.' : 'Pemutaran terputus.',
+    providerIdentity => en ? 'Embedded player rejected app identification.' : 'Pemutar video menolak identitas aplikasi.',
     start => en ? 'Playback could not start.' : 'Lagu gagal diputar.',
   };
 }
@@ -195,4 +197,34 @@ class WebForegroundGuard {
   bool acceptsProgress(bool requested) => canPlay && requested;
   bool watchdog(bool requested, bool loading) =>
       canPlay && requested && loading;
+}
+
+// Keep the existing strict provider-resolution deadlines. Only sources that
+// the app can affirm are authorized (e.g. the user's own local library) get
+// the more tolerant finite startup/first-progress and rebuffering policy.
+class NativeStartupPolicy {
+  const NativeStartupPolicy._(this.sourceSetup,this.firstSample,this.buffering);
+  static const standard = NativeStartupPolicy._(
+    Duration(seconds:4),Duration(seconds:3),Duration(seconds:12));
+  static const authorized = NativeStartupPolicy._(
+    Duration(seconds:8),Duration(seconds:6),Duration(seconds:20));
+  final Duration sourceSetup;
+  final Duration firstSample;
+  final Duration buffering;
+  static NativeStartupPolicy forSource({required bool authorizedMedia}) =>
+      authorizedMedia ? authorized : standard;
+  Future<T> waitForSource<T>(Future<T> operation) => operation.timeout(sourceSetup);
+  Future<T> waitForFirstSample<T>(Future<T> operation) => operation.timeout(firstSample);
+}
+
+enum NativeCandidateStage { sourceSetup, volume, firstSample, play, decoder }
+
+/// YouTube's documented mobile WebView Referer is HTTPS + the actual OS
+/// application ID. It is an app identity, not a provider or proxy domain.
+String webEmbedOrigin(String appId) {
+  final normalized = appId.trim().toLowerCase();
+  if (!RegExp(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$').hasMatch(normalized)) {
+    throw const FormatException('Invalid app identity');
+  }
+  return 'https://$normalized';
 }

@@ -22,5 +22,24 @@ void main() {
   check(restored.encode()==ring.encode(),'restores exact filtered fields');
   restored.restore('[{"event":"failure","issue":"denied","cookie":"hidden"}]');
   check(restored.events.single['issue']=='denied' && !restored.encode().contains('cookie'),'restoration filters unknown fields');
-  print('5 privacy and bounded diagnostics checks passed');
+  final safe = PlaybackDiagnosticRing(capacity:5);
+  safe.add(PlaybackDiagEvent.nativeCandidateFailure,{
+    'route':'nativeHttp','engine':'NP','candidateStage':'sourceSetup',
+    'candidateElapsedMs':545,'issue':'network','authorizedNative':false,
+    'url':'https://PRIVATE_URL','error':'PRIVATE_TOKEN',
+  });
+  check(safe.events.single['candidateElapsedMs']==545 &&
+      safe.events.single['candidateStage']=='sourceSetup' &&
+      safe.events.single['issue']=='network' &&
+      !safe.encode().contains('PRIVATE'),'candidate diagnostic exposes only stage/class/time');
+  safe.add(PlaybackDiagEvent.webProviderError,{'webErrorCode':153,'issue':'providerIdentity'});
+  check(safe.events.last['webErrorCode']==153 &&
+      safe.events.last['issue']=='providerIdentity','official provider identity error retained');
+  safe.add(PlaybackDiagEvent.webProviderError,{'webErrorCode':123456,'issue':'unknown','raw':'secret'});
+  check(!safe.events.last.containsKey('webErrorCode') &&
+      !safe.events.last.containsKey('raw') && !safe.events.last.containsKey('issue'),
+      'unknown provider codes and raw data removed');
+  safe.add(PlaybackDiagEvent.webAutoplayBlocked,{'route':'web','requested':true});
+  check(safe.events.last['event']=='webAutoplayBlocked','official scripted-play blocking event retained');
+  print('9 privacy and bounded diagnostics checks passed');
 }

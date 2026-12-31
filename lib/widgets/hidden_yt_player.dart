@@ -94,11 +94,16 @@ class _MvtWebPlayerPanelState extends State<MvtWebPlayerPanel> with RouteAware {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(widget.english
-                  ? 'WEB: play directly in the video (app must stay open)'
-                  : 'WEB: putar langsung di video (aplikasi harus terbuka)',
+              child: AnimatedBuilder(
+                animation:widget.controller,
+                builder:(context,_) => Text(widget.controller.webAutoplayBlocked
+                  ? (widget.english ? 'Browser blocked scripted Play. Tap the red Play button in the video.'
+                      : 'Browser menolak Play otomatis. Tekan tombol Play merah di video.')
+                  : (widget.english
+                      ? 'WEB: play directly in the video (app must stay open)'
+                      : 'WEB: putar langsung di video (aplikasi harus terbuka)'),
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 12)),
+                style: const TextStyle(color: Colors.white, fontSize: 12))),
             ),
             SizedBox(height: 200, width: double.infinity,
               child: ready && ctrl != null

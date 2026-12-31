@@ -5,7 +5,7 @@ import 'dart:convert';
 enum PlaybackDiagEvent {
   appStart, recordingEnabled, serviceInit, lifecycle, platform, platformUnavailable,
   route, state, heartbeat, failure, focus, noisy, mediaPlay, mediaPause,
-  taskRemoved, webPauseObserved,
+  taskRemoved, webPauseObserved, nativeCandidateFailure, webAutoplayBlocked, webProviderError,
 }
 
 enum PlaybackRoute { idle, resolving, offlineFile, cacheFile, providerCache, nativeHttp, web }
@@ -17,20 +17,21 @@ class PlaybackDiagnosticRing {
 
   static const _boolKeys = {
     'enabled', 'serviceInitialized', 'requested', 'playing', 'loading',
-    'nativeReady', 'webReady', 'webForeground', 'webSurfaceVisible', 'webResumeNotice', 'focusBegin', 'isInteractive', 'isDeviceIdle',
+    'nativeReady', 'webReady', 'authorizedNative', 'webAutoplayBlocked', 'webForeground', 'webSurfaceVisible', 'webResumeNotice', 'focusBegin', 'isInteractive', 'isDeviceIdle',
     'powerSaveMode', 'batteryOptimizationExempt', 'backgroundRestricted',
     'notificationsEnabled', 'serviceRunning', 'serviceForeground',
   };
   static const _intKeys = {
     'run', 'elapsedMs', 'positionMs', 'durationMs', 'webState', 'sdk',
-    'notificationImportance', 'dataSaverStatus',
+    'notificationImportance', 'dataSaverStatus', 'candidateElapsedMs',
   };
   static const _strings = {
     'engine': {'IDLE', 'Offline', 'Cache', 'NP', 'EXO', 'YTEX', 'WEB'},
     'route': {'idle', 'resolving', 'offlineFile', 'cacheFile', 'providerCache', 'nativeHttp', 'web'},
     'nativeState': {'idle', 'loading', 'buffering', 'ready', 'completed'},
     'lifecycle': {'detached', 'resumed', 'inactive', 'hidden', 'paused'},
-    'issue': {'denied', 'unavailable', 'timeout', 'buffering', 'network', 'format', 'interrupted', 'start'},
+    'issue': {'denied', 'unavailable', 'timeout', 'buffering', 'network', 'format', 'interrupted', 'providerIdentity', 'start'},
+    'candidateStage': {'sourceSetup','volume','firstSample','play','decoder'},
     'focusType': {'duck', 'pause', 'unknown'},
     'network': {'wifi', 'cellular', 'ethernet', 'vpn', 'other', 'none'},
     'serviceStatus': {'initialized', 'failed', 'unavailable'},
@@ -45,6 +46,9 @@ class PlaybackDiagnosticRing {
     for (final entry in fields.entries) {
       final k = entry.key, value = entry.value;
       if (_boolKeys.contains(k) && value is bool) {
+        safe[k] = value;
+      } else if (k == 'webErrorCode' && value is int &&
+          const {2,5,100,101,150,153}.contains(value)) {
         safe[k] = value;
       } else if (_intKeys.contains(k) && value is int &&
           value >= -1 && value <= 2147483647) {

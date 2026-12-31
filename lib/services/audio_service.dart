@@ -33,6 +33,10 @@ class MvtAudioController extends ChangeNotifier {
   bool _useNative = false;
   String engineLabel = 'IDLE';
   PlaybackRoute diagnosticRoute = PlaybackRoute.idle;
+  NativeStartupPolicy _activeNativePolicy = NativeStartupPolicy.standard;
+  PlaybackIssue? _nativeStartupIssue;
+  NativeCandidateStage? _nativeStartupStage;
+  bool webAutoplayBlocked = false;
   ProcessingState _diagnosticNativeState = ProcessingState.idle;
   int _diagnosticWebState = -1;
   Timer? _diagnosticTimer;
@@ -72,6 +76,7 @@ class MvtAudioController extends ChangeNotifier {
       'webForeground':_webForeground.foreground,
       'webSurfaceVisible':_webForeground.surfaceVisible,
       'webResumeNotice':webResumeNotice,
+      'webAutoplayBlocked':webAutoplayBlocked,
       'positionMs':position.inMilliseconds, 'durationMs':duration.inMilliseconds,
       'serviceInitialized':mediaHandler != null,
       if (failure != null || errorMessage != null) 'issue':(failure ?? issue).name,
@@ -156,6 +161,10 @@ class MvtAudioController extends ChangeNotifier {
     diagnosticRoute = PlaybackRoute.idle;
     _webForeground.resetSelection();
     _pendingWebVideoId = null;
+    webAutoplayBlocked = false;
+    _activeNativePolicy = NativeStartupPolicy.standard;
+    _nativeStartupIssue = null;
+    _nativeStartupStage = null;
     _diagnosticNativeState = ProcessingState.idle;
     _diagnosticWebState = -1;
     _intent.clear();
@@ -250,7 +259,7 @@ class MvtAudioController extends ChangeNotifier {
         ? _webForeground.watchdog(wantsPlayback,isLoading)
         : isLoading && wantsPlayback;
     if (watching) {
-      _stall ??= Timer(const Duration(seconds: 12), () {
+      _stall ??= Timer(isWebRoute ? const Duration(seconds:12) : _activeNativePolicy.buffering, () {
         if (!_attempt.current(id)) return;
         if (isWebRoute) {
           if (_webForeground.watchdog(wantsPlayback,isLoading)) _suspendWeb();
@@ -270,12 +279,13 @@ class MvtAudioController extends ChangeNotifier {
     unawaited(
       _player.play().catchError((Object e) {
         if (source != _source || !_attempt.current(id)) return;
-        if (PlaybackIssue.classify(e, started:false)==PlaybackIssue.denied) {
-          _fail(_request,PlaybackIssue.denied);
-        } else if (_attempt.waiting) {
+        final reason = PlaybackIssue.classify(e, started: !_attempt.waiting);
+        if (_attempt.waiting) {
+          _nativeStartupIssue = reason;
+          _nativeStartupStage = NativeCandidateStage.play;
           _signal(false);
         } else {
-          _fail(id, PlaybackIssue.classify(e, started: true));
+          _fail(id, reason);
         }
       }),
     );
@@ -284,6 +294,15 @@ class MvtAudioController extends ChangeNotifier {
   Future<bool> _startNative(int id, AudioSource input, String engine,
       PlaybackRoute route) async {
     if (!_attempt.current(id)) return false;
+    // The offline library is explicitly imported/saved user-local media.
+    // Existing resolver/cache paths are not proof of direct source authorization.
+    final authorized = route == PlaybackRoute.offlineFile;
+    final policy = NativeStartupPolicy.forSource(authorizedMedia: authorized);
+    _activeNativePolicy = policy;
+    _nativeStartupIssue = null;
+    _nativeStartupStage = null;
+    final clock = Stopwatch()..start();
+    var stage = NativeCandidateStage.sourceSetup;
     diagnosticRoute = route;
     engineLabel = engine;
     recordDiagnosticState(PlaybackDiagEvent.route,force:true);
@@ -295,21 +314,34 @@ class MvtAudioController extends ChangeNotifier {
     final first = Completer<bool>();
     _firstAudio = first;
     try {
-      await _player.setAudioSource(input,initialPosition:_resumeAt).timeout(const Duration(seconds: 4));
+      await policy.waitForSource(_player.setAudioSource(input,initialPosition:_resumeAt));
       if (!_attempt.current(id)) return false;
-      await _player.setVolume(volume).timeout(const Duration(seconds: 1));
+      stage = NativeCandidateStage.volume;
+      await _player.setVolume(volume).timeout(const Duration(seconds:1));
       if (!_attempt.current(id)) return false;
       engineLabel = engine;
       _nativeReady = true;
+      stage = NativeCandidateStage.firstSample;
       _playNative(id);
-      if (await first.future.timeout(const Duration(seconds: 3))) return true;
+      if (await policy.waitForFirstSample(first.future)) return true;
     } catch (error) {
-      if (_attempt.current(id) && PlaybackIssue.classify(error, started:false)==PlaybackIssue.denied) {
-        _fail(id,PlaybackIssue.denied);
-        return false;
+      if (_attempt.current(id) && source == _source) {
+        _nativeStartupIssue ??= PlaybackIssue.classify(error, started:false);
+        _nativeStartupStage ??= stage;
       }
     }
     if (_attempt.current(id) && source == _source) {
+      final reason = _nativeStartupIssue ?? PlaybackIssue.start;
+      PlaybackDiagnostics.instance.record(PlaybackDiagEvent.nativeCandidateFailure,{
+        'engine':engine, 'route':route.name, 'issue':reason.name,
+        'candidateStage':(_nativeStartupStage ?? stage).name,
+        'candidateElapsedMs':clock.elapsedMilliseconds,
+        'authorizedNative':authorized,
+      });
+      if (reason == PlaybackIssue.denied) {
+        _fail(id,reason);
+        return false;
+      }
       _source++;
       _nativeReady = false;
       _useNative = false;
@@ -382,12 +414,13 @@ class MvtAudioController extends ChangeNotifier {
       (_) {},
       onError: (Object error) {
         if (!_useNative || !_nativeReady) return;
-        if (PlaybackIssue.classify(error, started:false)==PlaybackIssue.denied) {
-          _fail(_request,PlaybackIssue.denied);
-        } else if (_attempt.waiting) {
+        final reason = PlaybackIssue.classify(error, started: !_attempt.waiting);
+        if (_attempt.waiting) {
+          _nativeStartupIssue = reason;
+          _nativeStartupStage = NativeCandidateStage.decoder;
           _signal(false);
         } else {
-          _fail(_request, PlaybackIssue.classify(error, started: true));
+          _fail(_request, reason);
         }
       },
     );
@@ -466,6 +499,15 @@ class MvtAudioController extends ChangeNotifier {
   Future<void> _ensureWebViewReady(String initialVideoId, int id) async {
 
     if (!_webForeground.foreground || !isWebRoute) return;
+    // Flutter loadHtmlString uses native WebView.loadDataWithBaseURL. Set
+    // the documented actual app-identity Referer and matching IFrame origin.
+    final appId = defaultTargetPlatform == TargetPlatform.android
+        ? await const MethodChannel('com.mvt.musicstation/playback-diagnostics')
+            .invokeMethod<String>('appId').timeout(const Duration(seconds:2))
+        : 'com.mvt.musicstation.mvtMusicStation';
+    if (appId == null) throw const FormatException('Missing app identity');
+    final origin = webEmbedOrigin(appId);
+    if (!_attempt.current(id) || !_webForeground.foreground || !isWebRoute) return;
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.transparent)
@@ -480,14 +522,15 @@ class MvtAudioController extends ChangeNotifier {
     webViewController=ctrl;
     webViewReadyNotifier.value=true;
     await ctrl.loadHtmlString(
-      _buildMinimalHtml(initialVideoId),
-      baseUrl: 'https://www.youtube-nocookie.com',
+      _buildMinimalHtml(initialVideoId,origin),
+      baseUrl: '$origin/',
     );
 
   }
 
-  String _buildMinimalHtml(String vid) {
+  String _buildMinimalHtml(String vid,String origin) {
     final safeVid = Uri.encodeQueryComponent(vid);
+    final encodedOrigin = Uri.encodeQueryComponent(origin);
     final start = _resumeAt.inSeconds;
     return '''
 <!DOCTYPE html>
@@ -501,7 +544,7 @@ class MvtAudioController extends ChangeNotifier {
 <iframe id="p" width="100%" height="100%" frameborder="0"
   referrerpolicy="strict-origin-when-cross-origin"
   allow="autoplay; encrypted-media"
-  src="https://www.youtube-nocookie.com/embed/$safeVid?enablejsapi=1&autoplay=0&start=$start&playsinline=1&controls=1&rel=0&origin=https%3A%2F%2Fwww.youtube-nocookie.com"></iframe>
+  src="https://www.youtube-nocookie.com/embed/$safeVid?enablejsapi=1&autoplay=0&start=$start&playsinline=1&controls=1&rel=0&origin=$encodedOrigin"></iframe>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 var player=null,timer=null;
@@ -526,7 +569,8 @@ function onYouTubeIframeAPIReady(){
         send({t:'state',s:e.data});
         if(e.data===1){startTimer();}else if(e.data!==3){stopTimer();}
       },
-      onError:function(e){stopTimer();send({t:'error',code:e.data});}
+      onError:function(e){stopTimer();send({t:'error',code:e.data});},
+      onAutoplayBlocked:function(){send({t:'autoplay-blocked'});}
     }
   });
 }
@@ -570,6 +614,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           // A genuine start from the visible provider controls must not be
           // rejected merely because our intent was cleared by a prior pause.
           _intent.begin();
+          webAutoplayBlocked = false;
           isPlaying = true;
           isLoading = _attempt.waiting;
           errorMessage = null;
@@ -603,14 +648,31 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         }
         _maybeReportHistory(currentTrack, position, duration);
         notifyListeners();
-      } else if (type == 'error') {
-        if (!_webForeground.visible) return;
-        final code = data['code']?.toString();
-        _fail(_request, switch(code){
-          '101'||'150'=>PlaybackIssue.denied,
-          '100'||'153'=>PlaybackIssue.unavailable,
-          _=>_attempt.waiting?PlaybackIssue.start:PlaybackIssue.interrupted,
+      } else if (type == 'autoplay-blocked') {
+        PlaybackDiagnostics.instance.record(PlaybackDiagEvent.webAutoplayBlocked,{
+          'route':'web', 'webSurfaceVisible':_webForeground.surfaceVisible,
+          'webForeground':_webForeground.foreground, 'requested':wantsPlayback,
         });
+        webAutoplayBlocked = true;
+        if (_webForeground.visible && wantsPlayback) _suspendWeb();
+        else notifyListeners();
+      } else if (type == 'error') {
+        final code = int.tryParse(data['code']?.toString() ?? '');
+        final reason = switch(code){
+          101||150=>PlaybackIssue.denied,
+          100=>PlaybackIssue.unavailable,
+          153=>PlaybackIssue.providerIdentity,
+          2||5=>PlaybackIssue.format,
+          _=>_attempt.waiting?PlaybackIssue.start:PlaybackIssue.interrupted,
+        };
+        PlaybackDiagnostics.instance.record(PlaybackDiagEvent.webProviderError,{
+          'route':'web', 'issue':reason.name, 'webErrorCode':code,
+          'webSurfaceVisible':_webForeground.surfaceVisible,
+          'webForeground':_webForeground.foreground,
+        });
+        // A genuine provider error can arrive while the view is still
+        // mounting. Surface it instead of losing it as a silent cue failure.
+        if (isWebRoute) _fail(_request,reason);
       }
     } catch (_) {}
   }
