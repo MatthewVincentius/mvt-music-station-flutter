@@ -1,5 +1,8 @@
 import '../widgets/music_scroll.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../services/playback_diagnostics.dart';
+import '../services/playback_diagnostic_ring.dart';
 import '../services/audio_service.dart';
 import '../services/cookie_service.dart';
 import '../services/db_service.dart';
@@ -504,6 +507,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        ValueListenableBuilder<bool>(
+          valueListenable: PlaybackDiagnostics.instance.enabled,
+          builder: (context, recording, _) {
+            final controller = MvtAudioController.instance;
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.bgSurfaceFor(widget.darkMode),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color:p.neonBorder(p.c2, widget.darkMode)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(tr('Diagnostik pemutaran (lokal)', 'Local playback diagnostics'),
+                    style: const TextStyle(fontWeight: FontWeight.bold,fontSize:13)),
+                  const SizedBox(height:6),
+                  Text(tr(
+                    'Aktifkan, ulangi masalah buffering/Home/layar terkunci, lalu salin laporan. Maksimal 120 kejadian teknis disimpan di HP. Tidak ada judul lagu, URL, akun, cookie, atau lirik. Tidak dikirim otomatis.',
+                    'Enable, reproduce buffering/Home/screen lock, then copy the report. Up to 120 technical events stored on device, no song title, URL, account, cookie or lyrics. Nothing sent automatically.',
+                  ),style:const TextStyle(fontSize:11.5,color:Colors.white70,height:1.4)),
+                  const SizedBox(height:8),
+                  Text(
+                    'Engine: ${controller?.engineLabel ?? "IDLE"} / ${controller?.diagnosticRoute.name ?? "idle"}',
+                    style:const TextStyle(fontSize:12)),
+                  Text(MvtAudioController.mediaHandler != null
+                      ? tr('Layanan media: terinisialisasi','Media service: initialized')
+                      : tr('Layanan media: tidak tersedia','Media service: unavailable'),
+                    style:const TextStyle(fontSize:12)),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(tr('Rekam diagnostik','Record diagnostics')),
+                    value: recording, activeColor:p.c1,
+                    onChanged: (value) async {
+                      await PlaybackDiagnostics.instance.setEnabled(value);
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    icon:const Icon(Icons.copy_outlined),
+                    label:Text(tr('Salin laporan diagnostik','Copy diagnostic report')),
+                    onPressed:() async {
+                      final diag=PlaybackDiagnostics.instance;
+                      controller?.recordDiagnosticState(PlaybackDiagEvent.state,force:true);
+                      await diag.snapshotPlatform();
+                      await Clipboard.setData(ClipboardData(text:diag.report()));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content:Text(tr('Laporan disalin. Anda dapat membagikannya sendiri.','Report copied. You can share it yourself.')),
+                        ));
+                      }
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -535,7 +596,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 20),
         Center(
           child: Text(
-            'MVT Music Station Mobile v2.1.2\nMade by Matthew Vincentius',
+            'MVT Music Station Mobile v2.1.2 TEST\nMade by Matthew Vincentius',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.white54),
           ),

@@ -8,6 +8,10 @@ import 'screens/settings_screen.dart';
 import 'package:audio_service/audio_service.dart';
 import 'services/audio_service.dart';
 import 'services/media_handler.dart';
+import 'services/playback_diagnostics.dart';
+import 'services/playback_diagnostic_ring.dart';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'services/db_service.dart';
 import 'services/ytmusic_api.dart';
 import 'theme/palettes.dart';
@@ -16,6 +20,7 @@ import 'widgets/visualizer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await PlaybackDiagnostics.instance.initialize();
   try {
     final handler = await AudioService.init(
       builder: () => MvtAudioHandler(),
@@ -28,7 +33,15 @@ Future<void> main() async {
       ),
     );
     MvtAudioController.mediaHandler = handler;
-  } catch (_) {}
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.serviceInit,
+      {'serviceStatus':'initialized','serviceInitialized':true});
+  } catch (_) {
+    // The UI can remain usable in the foreground, but do not silently promise
+    // background playback without an initialized media service.
+    MvtAudioController.mediaServiceInitFailed = true;
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.serviceInit,
+      {'serviceStatus':'failed','serviceInitialized':false});
+  }
   ErrorWidget.builder = (FlutterErrorDetails details) => Material(
         color: const Color(0xFF130C21),
         child: Center(
@@ -56,6 +69,7 @@ class MvtMobileApp extends StatefulWidget {
 class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   bool _showingError = false;
+  bool _warnedMediaService = false;
   bool _visible = true;
   int _lastFrame = 0;
   final _clock = Stopwatch()..start();
@@ -63,11 +77,26 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.lifecycle,
+      {'lifecycle':state.name});
+    _audio.recordDiagnosticState(PlaybackDiagEvent.state, force:true);
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.resumed) {
+      unawaited(PlaybackDiagnostics.instance.snapshotPlatform());
+    }
     if (_visible && mounted) setState(() {});
   }
 
   void _refreshPlayer() {
     if (!mounted || !_visible) return;
+    if (!_warnedMediaService && _audio.wantsPlayback &&
+        MvtAudioController.mediaServiceInitFailed &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      _warnedMediaService = true;
+      _messenger.currentState?.showSnackBar(SnackBar(content: Text(tr(
+        'Layanan media Android gagal dimulai. Pemutaran di latar belakang mungkin terhenti.',
+        'Android media service failed to initialize. Background playback may stop.',
+      ))));
+    }
     if (_audio.errorMessage != null && !_showingError) {
       _showingError = true;
       _messenger.currentState?.showSnackBar(
@@ -1521,7 +1550,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.1.2',
+                              'v2.1.2 TEST',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),

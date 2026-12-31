@@ -1,5 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'audio_service.dart';
+import 'playback_diagnostics.dart';
+import 'playback_diagnostic_ring.dart';
 
 class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
   MvtAudioController? _controller;
@@ -77,6 +79,7 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> play() async {
     final c = _controller;
     if (c == null) return;
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.mediaPlay);
     await c.play();
   }
 
@@ -84,6 +87,7 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> pause() async {
     final c = _controller;
     if (c == null) return;
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.mediaPause);
     await c.pause();
   }
 
@@ -106,6 +110,7 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> onTaskRemoved() async {
     // Android invokes this when the user removes the activity's task
     // from Recents, not on Home, screen lock, or app switching.
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.taskRemoved);
     await stop();
   }
 

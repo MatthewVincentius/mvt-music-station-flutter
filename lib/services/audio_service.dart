@@ -2,6 +2,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'playback_cache.dart';
 import 'playback_attempt.dart';
+import 'playback_diagnostics.dart';
+import 'playback_diagnostic_ring.dart';
 import 'offline.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -24,12 +26,55 @@ import 'ytmusic_api.dart';
 class MvtAudioController extends ChangeNotifier {
   static MvtAudioController? instance;
   static MvtAudioHandler? mediaHandler;
+  static bool mediaServiceInitFailed = false;
   static final ValueNotifier<bool> webViewReadyNotifier = ValueNotifier<bool>(false);
 
   static const MethodChannel _newPipeChannel = MethodChannel('com.mvt.musicstation/newpipe');
   final AudioPlayer _player = AudioPlayer();
   bool _useNative = false;
   String engineLabel = 'IDLE';
+  PlaybackRoute diagnosticRoute = PlaybackRoute.idle;
+  ProcessingState _diagnosticNativeState = ProcessingState.idle;
+  int _diagnosticWebState = -1;
+  Timer? _diagnosticTimer;
+  String? _lastDiagnosticState;
+
+  void _watchDiagnostics() {
+    final diagnostics = PlaybackDiagnostics.instance;
+    if (!diagnostics.enabled.value) {
+      _diagnosticTimer?.cancel();
+      _diagnosticTimer = null;
+      _lastDiagnosticState = null;
+      return;
+    }
+    recordDiagnosticState(PlaybackDiagEvent.state,force:true);
+    _diagnosticTimer ??= Timer.periodic(const Duration(seconds:3), (_) {
+      if (currentTrack != null || wantsPlayback) {
+        recordDiagnosticState(PlaybackDiagEvent.heartbeat,force:true);
+        unawaited(diagnostics.snapshotPlatform());
+      }
+    });
+  }
+
+  void recordDiagnosticState(PlaybackDiagEvent event, {bool force=false,
+      PlaybackIssue? failure}) {
+    final diagnostics = PlaybackDiagnostics.instance;
+    if (!diagnostics.enabled.value) return;
+    final signature = '$diagnosticRoute/$engineLabel/$_diagnosticNativeState/'
+        '$_diagnosticWebState/$wantsPlayback/$isPlaying/$isLoading/'
+        '${errorMessage != null}/$_nativeReady/$_iframeReady';
+    if (!force && _lastDiagnosticState == signature) return;
+    _lastDiagnosticState = signature;
+    diagnostics.record(event,{
+      'engine':engineLabel, 'route':diagnosticRoute.name,
+      'nativeState':_diagnosticNativeState.name, 'webState':_diagnosticWebState,
+      'requested':wantsPlayback, 'playing':isPlaying, 'loading':isLoading,
+      'nativeReady':_nativeReady, 'webReady':_iframeReady,
+      'positionMs':position.inMilliseconds, 'durationMs':duration.inMilliseconds,
+      'serviceInitialized':mediaHandler != null,
+      if (failure != null || errorMessage != null) 'issue':(failure ?? issue).name,
+    });
+  }
 
   WebViewController? webViewController;
   bool _iframeReady = false;
@@ -57,6 +102,9 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   void _invalidate({String? keep}) {
+    diagnosticRoute = PlaybackRoute.idle;
+    _diagnosticNativeState = ProcessingState.idle;
+    _diagnosticWebState = -1;
     _intent.clear();
     _cancelResolver();
     _playingStream=null;
@@ -113,6 +161,9 @@ class MvtAudioController extends ChangeNotifier {
   Duration _resumeAt = Duration.zero;
   void _fail(int id, [PlaybackIssue? reason]) {
     if (!_attempt.current(id)) return;
+    recordDiagnosticState(PlaybackDiagEvent.failure,force:true,
+      failure:reason ?? PlaybackIssue.timeout);
+    unawaited(PlaybackDiagnostics.instance.snapshotPlatform());
     _invalidate();
     _useNative = false;
     unawaited(_player.stop().catchError((Object _) {}));
@@ -167,8 +218,12 @@ class MvtAudioController extends ChangeNotifier {
     );
   }
 
-  Future<bool> _startNative(int id, AudioSource input, String engine) async {
+  Future<bool> _startNative(int id, AudioSource input, String engine,
+      PlaybackRoute route) async {
     if (!_attempt.current(id)) return false;
+    diagnosticRoute = route;
+    engineLabel = engine;
+    recordDiagnosticState(PlaybackDiagEvent.route,force:true);
     final source = ++_source;
     _useNative = true;
     _nativeReady = false;
@@ -228,6 +283,8 @@ class MvtAudioController extends ChangeNotifier {
     _initAudioSession();
     _initNativeListeners();
     _loadHistorySyncPref();
+    PlaybackDiagnostics.instance.enabled.addListener(_watchDiagnostics);
+    if (PlaybackDiagnostics.instance.enabled.value) _watchDiagnostics();
   }
 
   Future<void> _loadHistorySyncPref() async {
@@ -273,6 +330,8 @@ class MvtAudioController extends ChangeNotifier {
     );
     _player.playerStateStream.listen((st) {
       if (!_useNative || !_nativeReady || !_attempt.current(_request)) return;
+      _diagnosticNativeState = st.processingState;
+      recordDiagnosticState(PlaybackDiagEvent.state);
       if (_attempt.waiting) return;
       if (st.processingState == ProcessingState.completed) {
         if (!wantsPlayback) return;
@@ -315,6 +374,7 @@ class MvtAudioController extends ChangeNotifier {
   @override
   void notifyListeners() {
     mediaHandler?.syncFromController();
+    recordDiagnosticState(PlaybackDiagEvent.state);
     super.notifyListeners();
   }
 
@@ -326,9 +386,13 @@ class MvtAudioController extends ChangeNotifier {
       // A permanent focus loss or headphone unplug must clear media intent,
       // even though just_audio handles temporary interruptions itself.
       _noisySubscription = session.becomingNoisyEventStream.listen((_) {
+        recordDiagnosticState(PlaybackDiagEvent.noisy,force:true);
         unawaited(pause());
       });
       _interruptionSubscription = session.interruptionEventStream.listen((event) {
+        PlaybackDiagnostics.instance.record(PlaybackDiagEvent.focus,
+          {'focusType': event.type.name,'focusBegin':event.begin,
+           'positionMs':position.inMilliseconds,'requested':wantsPlayback});
         if (event.begin && event.type == AudioInterruptionType.unknown) {
           unawaited(pause());
         }
@@ -415,6 +479,7 @@ function onYouTubeIframeAPIReady(){
       },
       onStateChange:function(e){
         if(e.data===2&&window.mvtWantPlay){
+          send({t:'pause-observed'});
           try{player.playVideo();}catch(err){}
           return;
         }
@@ -447,7 +512,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       final type = data['t'] as String?;
-      if (type == 'ready') {
+      if (type == 'pause-observed') {
+        _diagnosticWebState = 2;
+        recordDiagnosticState(PlaybackDiagEvent.webPauseObserved,force:true);
+      } else if (type == 'ready') {
         _iframeReady = true;
         if (_resumeAt > Duration.zero) {
           final sec=_resumeAt.inMilliseconds/1000;
@@ -455,6 +523,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         }
       } else if (type == 'state') {
         final s = (data['s'] as num?)?.toInt() ?? -1;
+        _diagnosticWebState = s;
+        recordDiagnosticState(PlaybackDiagEvent.state);
         if (_attempt.waiting && s != 1) return;
         if (s == 1) {
           if (!wantsPlayback) {
@@ -843,6 +913,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     );
     final id = _attempt.begin(const Duration(seconds: 20), _fail);
     _request = id;
+    diagnosticRoute = PlaybackRoute.resolving;
+    engineLabel = 'IDLE';
     _intent.begin();
     _resumeAt = resumeAt;
     _useNative = false;
@@ -860,7 +932,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       if (!_attempt.current(id)) return;
       final cached = await Offline.find(track.trackKey);
       if (!_attempt.current(id)) return;
-      if (cached != null && await _startNative(id, AudioSource.file(cached.path), 'Offline')) {
+      if (cached != null && await _startNative(id, AudioSource.file(cached.path), 'Offline', PlaybackRoute.offlineFile)) {
         if (_attempt.current(id)) unawaited(DbService.addHistory(track).catchError((Object _) {}));
         return;
       }
@@ -896,7 +968,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       final local = await _cache.find(vid);
       if (!_attempt.current(id)) return;
       if (local != null) {
-        if (await _startNative(id, AudioSource.file(local.path), 'Cache')) {
+        if (await _startNative(id, AudioSource.file(local.path), 'Cache', PlaybackRoute.cacheFile)) {
           if (!_attempt.current(id)) return;
           unawaited(DbService.addHistory(track).catchError((Object _) {}));
           unawaited(_refillQueueIfNeeded(track));
@@ -967,7 +1039,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
               final file = await _cache.fetch(vid, uri, headers);
               if (!_attempt.current(id)) return false;
               if (file != null) {
-                final started = await _startNative(id, AudioSource.file(file.path), engine);
+                final started = await _startNative(id, AudioSource.file(file.path), engine, PlaybackRoute.providerCache);
                 if (started || !_attempt.current(id)) return started;
                 try {
                   await file.delete();
@@ -984,6 +1056,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
             id,
             AudioSource.uri(uri, headers: headers.isEmpty ? null : headers),
             engine,
+            PlaybackRoute.nativeHttp,
           );
           if(started && _attempt.current(id)) _playingStream=ResolvedStream(uri,headers);
           return started;
@@ -993,6 +1066,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       if (!played) {
         _useNative = false;
         engineLabel = 'WEB';
+        diagnosticRoute = PlaybackRoute.web;
+        recordDiagnosticState(PlaybackDiagEvent.route,force:true);
         await _ensureWebViewReady(vid, id);
         if (!_attempt.current(id)) return;
       }
@@ -1141,6 +1216,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   @override
   void dispose() {
     if (instance == this) instance = null;
+    PlaybackDiagnostics.instance.enabled.removeListener(_watchDiagnostics);
+    _diagnosticTimer?.cancel();
     unawaited(_noisySubscription?.cancel());
     unawaited(_interruptionSubscription?.cancel());
     _invalidate();

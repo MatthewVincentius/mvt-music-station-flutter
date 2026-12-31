@@ -2,7 +2,7 @@ name: Build MVT Music Station (Android APK & iOS IPA)
 
 on:
   push:
-    branches: [ main, master, fix/contextual-readings-210, fix/android-player-continuity-211 ]
+    branches: [ main, master, fix/contextual-readings-210, fix/android-player-continuity-211, diag/android-background-212 ]
   workflow_dispatch:
     inputs:
       android_release:
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build-android:
-    if: "github.event_name == 'workflow_dispatch' && inputs.android_release && (github.ref_name == 'main' || github.ref_name == 'master' || github.ref_name == 'fix/contextual-readings-210' || github.ref_name == 'fix/android-player-continuity-211')"
+    if: "github.event_name == 'workflow_dispatch' && inputs.android_release && (github.ref_name == 'main' || github.ref_name == 'master' || github.ref_name == 'fix/contextual-readings-210' || github.ref_name == 'fix/android-player-continuity-211' || github.ref_name == 'diag/android-background-212')"
     needs: [qa-japanese-dictionary]
     name: Build and verify signed Android APK
     runs-on: ubuntu-latest
@@ -61,6 +61,7 @@ jobs:
         run: |
           dart tool/check_cues.dart
           dart tool/check_playback.dart
+          dart tool/check_playback_diagnostics.dart
           flutter test test/media_handler_test.dart
           dart tool/check_playback_cache.dart
           dart tool/check_japanese_context.dart
@@ -81,7 +82,7 @@ jobs:
           import re, pathlib
           p = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           txt = p.read_text(encoding="utf-8")
-          txt = re.sub(r'android:label="[^"]*"', 'android:label="MVT Music Station"', txt, count=1)
+          txt = re.sub(r'android:label="[^"]*"', 'android:label="MVT Music Station TEST"', txt, count=1)
           perms = [
               "android.permission.INTERNET",
               "android.permission.ACCESS_NETWORK_STATE",
@@ -117,6 +118,13 @@ jobs:
               new_kt = (
                   f"{pkg_line}\n\n"
                   "import android.Manifest\n"
+                  "import android.app.ActivityManager\n"
+                  "import android.app.NotificationManager\n"
+                  "import android.content.Context\n"
+                  "import android.net.ConnectivityManager\n"
+                  "import android.net.NetworkCapabilities\n"
+                  "import android.os.PowerManager\n"
+                  "import androidx.core.app.NotificationManagerCompat\n"
                   "import android.content.pm.PackageManager\n"
                   "import android.os.Build\n"
                   "import android.os.Bundle\n"
@@ -175,6 +183,48 @@ jobs:
                   "    private var newPipeReady = false\n\n"
                   "    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n"
                   "        super.configureFlutterEngine(flutterEngine)\n"
+                  "        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, \"com.mvt.musicstation/playback-diagnostics\")\n"
+                  "            .setMethodCallHandler { call, result ->\n"
+                  "                if (call.method == \"snapshot\") {\n"
+                  "                    val out = HashMap<String, Any?>()\n"
+                  "                    out[\"sdk\"] = Build.VERSION.SDK_INT\n"
+                  "                    try {\n"
+                  "                        val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager\n"
+                  "                        out[\"isInteractive\"] = pm.isInteractive\n"
+                  "                        out[\"isDeviceIdle\"] = pm.isDeviceIdleMode\n"
+                  "                        out[\"powerSaveMode\"] = pm.isPowerSaveMode\n"
+                  "                        out[\"batteryOptimizationExempt\"] = pm.isIgnoringBatteryOptimizations(packageName)\n"
+                  "                    } catch (_: Throwable) {}\n"
+                  "                    try {\n"
+                  "                        val am = applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager\n"
+                  "                        if (Build.VERSION.SDK_INT >= 28) out[\"backgroundRestricted\"] = am.isBackgroundRestricted\n"
+                  "                        val ownService = am.getRunningServices(Int.MAX_VALUE).firstOrNull { it.service.packageName == packageName && it.service.className == \"com.ryanheise.audioservice.AudioService\" }\n"
+                  "                        out[\"serviceRunning\"] = ownService != null\n"
+                  "                        out[\"serviceForeground\"] = ownService?.foreground == true\n"
+                  "                    } catch (_: Throwable) {}\n"
+                  "                    try {\n"
+                  "                        out[\"notificationsEnabled\"] = NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()\n"
+                  "                        if (Build.VERSION.SDK_INT >= 26) {\n"
+                  "                            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager\n"
+                  "                            out[\"notificationImportance\"] = nm.getNotificationChannel(\"com.mvt.musicstation.audio\")?.importance ?: -1\n"
+                  "                        }\n"
+                  "                    } catch (_: Throwable) {}\n"
+                  "                    try {\n"
+                  "                        val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager\n"
+                  "                        val cap = cm.getNetworkCapabilities(cm.activeNetwork)\n"
+                  "                        out[\"network\"] = when {\n"
+                  "                            cap == null -> \"none\"\n"
+                  "                            cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> \"vpn\"\n"
+                  "                            cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> \"wifi\"\n"
+                  "                            cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> \"cellular\"\n"
+                  "                            cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> \"ethernet\"\n"
+                  "                            else -> \"other\"\n"
+                  "                        }\n"
+                  "                        out[\"dataSaverStatus\"] = cm.restrictBackgroundStatus\n"
+                  "                    } catch (_: Throwable) {}\n"
+                  "                    result.success(out)\n"
+                  "                } else result.notImplemented()\n"
+                  "            }\n"
                   "        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, \"com.mvt.musicstation/newpipe\")\n"
                   "            .setMethodCallHandler { call, result ->\n"
                   "                if (call.method == \"getAudioUrl\") {\n"
@@ -341,8 +391,13 @@ jobs:
           full="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
           version="${full%%+*}"
           code="${full##*+}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$code" =~ ^[0-9]+$ ]]
+          if [[ "$GITHUB_REF_NAME" == "diag/android-background-212" ]]; then
+            test "$version" = "2.1.2-diagnostic"
+            test "$code" = "45"
+          else
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            [[ "$code" =~ ^[0-9]+$ ]]
+          fi
           outdir="build/app/outputs/flutter-apk/distribution"
           mkdir -p "$outdir"
           out="$outdir/MVT-Music-Station-Android-v$version.apk"
@@ -366,7 +421,7 @@ jobs:
       - name: Upload verified permanent-signed Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MVT-Music-Station-Android-SIGNED-APK
+          name: ${{ github.ref_name == 'diag/android-background-212' && 'MVT-Music-Station-Android-DIAGNOSTIC-TEST-APK' || 'MVT-Music-Station-Android-SIGNED-APK' }}
           path: build/app/outputs/flutter-apk/distribution/
           if-no-files-found: error
           retention-days: 30
@@ -387,6 +442,7 @@ jobs:
         run: |
           dart tool/check_cues.dart
           dart tool/check_playback.dart
+          dart tool/check_playback_diagnostics.dart
           flutter test test/media_handler_test.dart
           dart tool/check_playback_cache.dart
           dart tool/check_japanese_context.dart
