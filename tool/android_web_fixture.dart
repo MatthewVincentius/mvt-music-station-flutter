@@ -21,8 +21,8 @@ Future<void> main() async {
   MvtAudioController.mediaHandler = handler;
   final player = MvtAudioController();
   handler.attach(player);
-  final bytes = await rootBundle.load('assets/qa/continuity.mp3');
-  final source = 'data:audio/mpeg;base64,${base64Encode(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes))}';
+  final bytes = await rootBundle.load('assets/qa/continuity.wav');
+  final source = 'data:audio/wav;base64,${base64Encode(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes))}';
   runApp(FixtureApp(player, source));
 }
 

@@ -23,7 +23,18 @@ jobs:
       - name: Create non-copyrighted synthetic tone asset
         run: |
           mkdir -p assets/qa
-          ffmpeg -hide_banner -loglevel error -f lavfi -i sine=frequency=440:sample_rate=24000:duration=180 -af volume=0.08 -ac 1 -c:a libmp3lame -b:a 24k assets/qa/continuity.mp3
+          python3 - << 'PY'
+          import math, wave
+          # 60 seconds of quiet 440 Hz test signal, 8 kHz/8-bit PCM, no dependencies.
+          rate = 8000
+          data = bytes(round(128 + 3 * math.sin(2 * math.pi * 440 * i / rate))
+                       for i in range(rate * 60))
+          with wave.open("assets/qa/continuity.wav", "wb") as f:
+              f.setnchannels(1)
+              f.setsampwidth(1)
+              f.setframerate(rate)
+              f.writeframes(data)
+          PY
       - run: |
           flutter create --platforms=android --org com.mvt.musicstation .
           flutter pub get

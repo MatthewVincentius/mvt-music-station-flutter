@@ -373,7 +373,7 @@ class MvtAudioController extends ChangeNotifier {
     _intent.begin();
     queue = [const TrackItem(
         trackKey: 'qa-web-tone', source: 'local',
-        title: 'Synthetic web tone', artist: 'Android QA', durationSec: 180)];
+        title: 'Synthetic web tone', artist: 'Android QA', durationSec: 60)];
     currentIndex = 0;
     _resumeAt = Duration.zero;
     position = Duration.zero;

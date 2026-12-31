@@ -37,7 +37,7 @@ flutter:
   assets:
     - assets/images/
     - assets/transliteration/
-    - assets/qa/continuity.mp3
+    - assets/qa/continuity.wav
 
 flutter_launcher_icons:
   android: true
