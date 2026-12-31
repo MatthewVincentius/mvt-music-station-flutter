@@ -336,7 +336,7 @@ class MvtAudioController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _ensureWebViewReady(String initialVideoId, int id) async {
+  Future<void> _ensureWebViewReady(String initialVideoId, int id, {String? qaHtml}) async {
 
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -357,10 +357,41 @@ class MvtAudioController extends ChangeNotifier {
     webViewController=ctrl;
     webViewReadyNotifier.value=true;
     await ctrl.loadHtmlString(
-      _buildMinimalHtml(initialVideoId),
-      baseUrl: 'https://www.youtube-nocookie.com',
+      qaHtml ?? _buildMinimalHtml(initialVideoId),
+      baseUrl: qaHtml == null ? 'https://www.youtube-nocookie.com' : null,
     );
 
+  }
+
+  /// QA ONLY: this method exists exclusively on the non-distribution
+  /// qa/android-web-continuity branch. Exercise the production WebView
+  /// creation and bridge with a bundled, generated audio signal.
+  Future<void> playQaWebHtml(String html) async {
+    _invalidate();
+    final id = _attempt.begin(const Duration(seconds: 20), _fail);
+    _request = id;
+    _intent.begin();
+    queue = [const TrackItem(
+        trackKey: 'qa-web-tone', source: 'local',
+        title: 'Synthetic web tone', artist: 'Android QA', durationSec: 180)];
+    currentIndex = 0;
+    _resumeAt = Duration.zero;
+    position = Duration.zero;
+    duration = Duration.zero;
+    _useNative = false;
+    engineLabel = 'WEB-QA';
+    isPlaying = false;
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await _player.stop();
+      if (_attempt.current(id)) {
+        await _ensureWebViewReady('qa-local', id, qaHtml: html);
+      }
+    } catch (error) {
+      _fail(id, PlaybackIssue.classify(error, started: false));
+    }
   }
 
   String _buildMinimalHtml(String vid) {

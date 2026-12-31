@@ -1,0 +1,60 @@
+name: Android WebView synthetic fixture QA (not distributable)
+on:
+  push:
+    branches: [qa/android-web-continuity]
+permissions:
+  contents: read
+jobs:
+  web-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Create non-copyrighted synthetic tone asset
+        run: |
+          mkdir -p assets/qa
+          ffmpeg -hide_banner -loglevel error -f lavfi -i sine=frequency=440:sample_rate=24000:duration=180 -af volume=0.08 -ac 1 -c:a libmp3lame -b:a 24k assets/qa/continuity.mp3
+      - run: |
+          flutter create --platforms=android --org com.mvt.musicstation .
+          flutter pub get
+      - name: Reuse exact release Android activity and manifest configuration
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          import textwrap
+          source=Path(".github/workflows/build.yml").read_text()
+          block=source.split("          python3 - << 'PY'\n", 1)[1].split("          PY\n", 1)[0]
+          exec(compile(textwrap.dedent(block), "release Android configuration", "exec"))
+          p=Path("android/app/build.gradle.kts")
+          s=p.read_text()
+          assert 'applicationId = "com.mvt.musicstation.mvt_music_station"' in s
+          p.write_text(s.replace('applicationId = "com.mvt.musicstation.mvt_music_station"', 'applicationId = "com.mvt.musicstation.mvt_music_station.qa"'))
+          PY
+          gradle="$HOME/.pub-cache/hosted/pub.dev/whisper_flutter_new-1.0.1/android/build.gradle"
+          sed -i 's/ndkVersion "27.0.11902837"/ndkVersion "28.2.13676358"/' "$gradle"
+      - name: Build debug-only fixture APK under separate QA package
+        run: flutter build apk --debug --target tool/android_web_fixture.dart --target-platform android-x64,android-arm64
+      - name: Verify package and archive only the QA test build
+        run: |
+          tool="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          "$tool" dump badging "$apk" | grep -F "package: name='com.mvt.musicstation.mvt_music_station.qa'"
+          mkdir -p qa-output
+          cp "$apk" qa-output/MVT-QA-WebView-debug.apk
+          (cd qa-output && sha256sum MVT-QA-WebView-debug.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MVT-QA-WebView-debug-ONLY
+          path: qa-output/
+          if-no-files-found: error
+          retention-days: 7
