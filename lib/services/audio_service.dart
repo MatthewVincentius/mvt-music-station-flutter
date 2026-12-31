@@ -394,6 +394,38 @@ class MvtAudioController extends ChangeNotifier {
     }
   }
 
+  /// QA ONLY: direct loopback HTTP source with the exact native streaming
+  /// engine, first-audio handshake, timeout and buffering watchdog.
+  Future<void> playQaNativeUri(Uri uri) async {
+    assert(uri.host == '127.0.0.1');
+    if (uri.host != '127.0.0.1') return;
+    _invalidate();
+    final id = _attempt.begin(const Duration(seconds: 20), _fail);
+    _request = id;
+    _intent.begin();
+    queue = [const TrackItem(
+        trackKey: 'qa-http-tone', source: 'local',
+        title: 'Synthetic HTTP tone', artist: 'Android QA', durationSec: 60)];
+    currentIndex = 0;
+    _resumeAt = Duration.zero;
+    position = Duration.zero;
+    duration = Duration.zero;
+    _useNative = false;
+    isPlaying = false;
+    isLoading = true;
+    errorMessage = null;
+    engineLabel = 'HTTP-QA';
+    notifyListeners();
+    try {
+      await _player.stop();
+      if (!_attempt.current(id)) return;
+      final ok = await _startNative(id, AudioSource.uri(uri), 'HTTP-QA');
+      if (!ok && _attempt.current(id)) _fail(id, PlaybackIssue.start);
+    } catch (error) {
+      _fail(id, PlaybackIssue.classify(error, started: false));
+    }
+  }
+
   String _buildMinimalHtml(String vid) {
     final safeVid = Uri.encodeQueryComponent(vid);
     return '''

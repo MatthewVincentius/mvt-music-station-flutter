@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,14 +24,92 @@ Future<void> main() async {
   final player = MvtAudioController();
   handler.attach(player);
   final bytes = await rootBundle.load('assets/qa/continuity.wav');
-  final source = 'data:audio/wav;base64,${base64Encode(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes))}';
-  runApp(FixtureApp(player, source));
+  final tone = bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+  final source = 'data:audio/wav;base64,${base64Encode(tone)}';
+  final server = await ToneServer.start(tone);
+  runApp(FixtureApp(player, source, server));
+}
+
+class ToneServer {
+  final HttpServer server;
+  final Uint8List tone;
+  int requests = 0;
+  bool simulateBuffering = true;
+  ToneServer(this.server, this.tone);
+  static Future<ToneServer> start(Uint8List tone) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final fixture = ToneServer(server, tone);
+    server.listen(fixture.serve);
+    return fixture;
+  }
+  Uri get uri => Uri.parse('http://127.0.0.1:${server.port}/continuity.wav');
+  Future<void> serve(HttpRequest request) async {
+    final id = ++requests;
+    final range = request.headers.value(HttpHeaders.rangeHeader);
+    debugPrint('MVT_HTTP_QA request=$id method=${request.method} range=$range');
+    final response = request.response;
+    try {
+      if (request.uri.path != '/continuity.wav') {
+        response.statusCode = HttpStatus.notFound;
+        await response.close();
+        return;
+      }
+      var start = 0, end = tone.length - 1;
+      if (range != null) {
+        final match = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(range);
+        if (match != null) {
+          start = int.parse(match.group(1)!);
+          final stop = match.group(2)!;
+          if (stop.isNotEmpty) {
+            end = int.parse(stop).clamp(start, tone.length - 1);
+          }
+          if (start >= tone.length) {
+            response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+            await response.close();
+            return;
+          }
+          response.statusCode = HttpStatus.partialContent;
+          response.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/${tone.length}');
+        }
+      }
+      response.headers.contentType = ContentType('audio', 'wav');
+      response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+      response.contentLength = end - start + 1;
+      response.bufferOutput = false;
+      if (request.method != 'HEAD') {
+        if (simulateBuffering && start == 0) {
+          // Initial source resolution stays below the real 4 s setAudioSource
+          // timeout. Deliver a few seconds, then hold briefly to force rebuffer.
+          await Future<void>.delayed(const Duration(milliseconds: 1200));
+          final firstEnd = (start + 36000).clamp(start, end + 1);
+          response.add(tone.sublist(start, firstEnd));
+          await response.flush();
+          debugPrint('MVT_HTTP_QA forced pause after ${firstEnd - start} bytes');
+          await Future<void>.delayed(const Duration(seconds: 7));
+          start = firstEnd;
+        }
+        while (start <= end) {
+          final next = (start + 12000).clamp(start, end + 1);
+          response.add(tone.sublist(start, next));
+          await response.flush();
+          start = next;
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+      }
+      await response.close();
+      debugPrint('MVT_HTTP_QA completed request=$id');
+    } catch (error) {
+      debugPrint('MVT_HTTP_QA closed request=$id type=${error.runtimeType}');
+    }
+  }
+
 }
 
 class FixtureApp extends StatefulWidget {
   final MvtAudioController player;
   final String source;
-  const FixtureApp(this.player, this.source, {super.key});
+  final ToneServer server;
+  const FixtureApp(this.player, this.source, this.server, {super.key});
   @override
   State<FixtureApp> createState() => _FixtureState();
 }
@@ -98,11 +178,14 @@ a.volume=0.3;
   Widget build(BuildContext context) => MaterialApp(
     builder: (context,child) => MvtHiddenPlayerOverlay(child: child),
     home: Scaffold(
-      appBar: AppBar(title: const Text('MVT WebView fixture QA ONLY')),
+      appBar: AppBar(title: const Text('MVT Web + native HTTP QA ONLY')),
       body: Column(
         children: [
           Text(state),
           ElevatedButton(onPressed: () => player.playQaWebHtml(html()), child: const Text('Play synthetic WEB fixture')),
+          ElevatedButton(onPressed: () { widget.server.simulateBuffering = true; player.playQaNativeUri(widget.server.uri); }, child: const Text('Play synthetic HTTP with buffering')),
+          ElevatedButton(onPressed: () { widget.server.simulateBuffering = false; player.playQaNativeUri(widget.server.uri); }, child: const Text('Play synthetic HTTP without stall')),
+          Text('HTTP requests: ${widget.server.requests}'),
           ElevatedButton(onPressed: player.togglePlay, child: const Text('Toggle play/pause')),
           ElevatedButton(onPressed: player.stopAndClearAll, child: const Text('Stop')),
         ],
