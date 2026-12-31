@@ -139,3 +139,45 @@ class PlaybackIntent {
         ? TransportAction.cancelStartup : TransportAction.pause;
   }
 }
+
+// Embedded providers may require the actual video to remain visible.
+// This guard never changes native playback policy or requests autoplay
+// after a lifecycle transition or an unsolicited provider pause.
+class WebForegroundGuard {
+  bool foreground = true;
+  bool resumeNotice = false;
+  Duration? _resumePosition;
+  void resetSelection() {
+    resumeNotice = false;
+    _resumePosition = null;
+  }
+  bool transition(bool visible, bool requested) {
+    foreground = visible;
+    return !visible && requested;
+  }
+  void suspend(Duration position) {
+    resumeNotice = true;
+    _resumePosition = position;
+  }
+  void seek(Duration position) => _resumePosition = position;
+  bool acceptPosition(Duration candidate, bool requested) {
+    if (!acceptsProgress(requested)) return false;
+    final resume = _resumePosition;
+    // Provider time may briefly report zero or stale data on explicit resume.
+    // Keep last confirmed position until real progress near the selected time.
+    if (resume != null && candidate + const Duration(milliseconds: 500) < resume) {
+      return false;
+    }
+    _resumePosition = null;
+    return true;
+  }
+  bool userPlay() {
+    if (!foreground) return false;
+    resumeNotice = false;
+    return true;
+  }
+  bool get canPlay => foreground && !resumeNotice;
+  bool acceptsProgress(bool requested) => canPlay && requested;
+  bool watchdog(bool requested, bool loading) =>
+      canPlay && requested && loading;
+}

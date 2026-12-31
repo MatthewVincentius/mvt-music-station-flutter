@@ -15,7 +15,6 @@ import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt_ex;
 import '../models/track.dart';
 import 'db_service.dart';
@@ -70,6 +69,7 @@ class MvtAudioController extends ChangeNotifier {
       'nativeState':_diagnosticNativeState.name, 'webState':_diagnosticWebState,
       'requested':wantsPlayback, 'playing':isPlaying, 'loading':isLoading,
       'nativeReady':_nativeReady, 'webReady':_iframeReady,
+      'webForeground':_webForeground.foreground, 'webResumeNotice':webResumeNotice,
       'positionMs':position.inMilliseconds, 'durationMs':duration.inMilliseconds,
       'serviceInitialized':mediaHandler != null,
       if (failure != null || errorMessage != null) 'issue':(failure ?? issue).name,
@@ -78,6 +78,32 @@ class MvtAudioController extends ChangeNotifier {
 
   WebViewController? webViewController;
   bool _iframeReady = false;
+  final _webForeground = WebForegroundGuard();
+  String? _pendingWebVideoId;
+  bool get isWebRoute => diagnosticRoute == PlaybackRoute.web;
+  bool get webResumeNotice => isWebRoute && _webForeground.resumeNotice;
+
+  void setPlaybackForeground(bool foreground) {
+    if (_webForeground.transition(foreground, isWebRoute && wantsPlayback)) {
+      _suspendWeb();
+    }
+  }
+
+  void _suspendWeb() {
+    if (!isWebRoute) return;
+    _webForeground.suspend(position);
+    _intent.clear();
+    _attempt.started();
+    _stall?.cancel();
+    _stall = null;
+    isPlaying = false;
+    isLoading = false;
+    // Keep the selected source and last confirmed time/duration. No attempt
+    // to defeat a provider pause, no hidden autoplay, and no source reload.
+    unawaited(webViewController?.runJavaScript('window.mvtPause();')
+        .catchError((Object _) {}));
+    notifyListeners();
+  }
   http.Client? _resolving;
   void _cancelResolver() {
     _resolving?.close();
@@ -103,6 +129,8 @@ class MvtAudioController extends ChangeNotifier {
 
   void _invalidate({String? keep}) {
     diagnosticRoute = PlaybackRoute.idle;
+    _webForeground.resetSelection();
+    _pendingWebVideoId = null;
     _diagnosticNativeState = ProcessingState.idle;
     _diagnosticWebState = -1;
     _intent.clear();
@@ -193,8 +221,18 @@ class MvtAudioController extends ChangeNotifier {
   void _watchBuffer() {
     if (_attempt.waiting) return;
     final id = _request;
-    if (isLoading && wantsPlayback) {
-      _stall ??= Timer(const Duration(seconds: 12), () => _fail(id, PlaybackIssue.buffering));
+    final watching = isWebRoute
+        ? _webForeground.watchdog(wantsPlayback,isLoading)
+        : isLoading && wantsPlayback;
+    if (watching) {
+      _stall ??= Timer(const Duration(seconds: 12), () {
+        if (!_attempt.current(id)) return;
+        if (isWebRoute) {
+          if (_webForeground.watchdog(wantsPlayback,isLoading)) _suspendWeb();
+        } else if (isLoading && wantsPlayback) {
+          _fail(id, PlaybackIssue.buffering);
+        }
+      });
     } else {
       _stall?.cancel();
       _stall = null;
@@ -402,6 +440,7 @@ class MvtAudioController extends ChangeNotifier {
 
   Future<void> _ensureWebViewReady(String initialVideoId, int id) async {
 
+    if (!_webForeground.canPlay || !wantsPlayback) return;
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.transparent)
@@ -412,12 +451,7 @@ class MvtAudioController extends ChangeNotifier {
         },
       );
 
-    if (ctrl.platform is AndroidWebViewController) {
-      final androidCtrl = ctrl.platform as AndroidWebViewController;
-      await androidCtrl.setMediaPlaybackRequiresUserGesture(false);
-    }
-
-    if(!_attempt.current(id))return;
+    if(!_attempt.current(id) || !_webForeground.canPlay || !wantsPlayback)return;
     webViewController=ctrl;
     webViewReadyNotifier.value=true;
     await ctrl.loadHtmlString(
@@ -435,30 +469,16 @@ class MvtAudioController extends ChangeNotifier {
 <head>
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<style>html,body,iframe{margin:0;padding:0;border:0;background:transparent;overflow:hidden;width:1px;height:1px;}</style>
+<style>html,body,iframe{margin:0;padding:0;border:0;background:#000;width:100%;height:100%;min-width:200px;min-height:200px;}</style>
 </head>
 <body>
-<iframe id="p" width="1" height="1" frameborder="0"
+<iframe id="p" width="100%" height="100%" frameborder="0"
   referrerpolicy="strict-origin-when-cross-origin"
   allow="autoplay; encrypted-media"
-  src="https://www.youtube-nocookie.com/embed/$safeVid?enablejsapi=1&autoplay=1&playsinline=1&controls=0&rel=0&origin=https%3A%2F%2Fwww.youtube-nocookie.com"></iframe>
-<script>
-try{
-  Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});
-  Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});
-  document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);
-  window.addEventListener('pagehide',function(e){e.stopImmediatePropagation();},true);
-}catch(e){}
-</script>
+  src="https://www.youtube-nocookie.com/embed/$safeVid?enablejsapi=1&autoplay=0&playsinline=1&controls=1&rel=0&origin=https%3A%2F%2Fwww.youtube-nocookie.com"></iframe>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 var player=null,timer=null;
-window.mvtWantPlay=true;
-try{
-  document.addEventListener('webkitvisibilitychange',function(e){e.stopImmediatePropagation();},true);
-  window.addEventListener('freeze',function(e){e.stopImmediatePropagation();},true);
-  window.addEventListener('blur',function(e){e.stopImmediatePropagation();},true);
-}catch(e){}
 function send(o){try{MvtBridge.postMessage(JSON.stringify(o));}catch(e){}}
 function stopTimer(){if(timer){clearInterval(timer);timer=null;}}
 function startTimer(){
@@ -475,30 +495,17 @@ function onYouTubeIframeAPIReady(){
     events:{
       onReady:function(){
         send({t:'ready'});
-        if(window.mvtWantPlay&&player.playVideo){try{player.playVideo();}catch(e){}}
       },
       onStateChange:function(e){
-        if(e.data===2&&window.mvtWantPlay){
-          send({t:'pause-observed'});
-          try{player.playVideo();}catch(err){}
-          return;
-        }
-        if(e.data===0){window.mvtWantPlay=false;}
         send({t:'state',s:e.data});
         if(e.data===1){startTimer();}else if(e.data!==3){stopTimer();}
       },
-      onError:function(e){window.mvtWantPlay=false;stopTimer();send({t:'error',code:e.data});}
+      onError:function(e){stopTimer();send({t:'error',code:e.data});}
     }
   });
 }
-window.mvtLoad=function(id,vol){
-  window.mvtWantPlay=true;
-  if(!player||!player.loadVideoById)return;
-  try{player.setVolume(Math.round((vol||1)*100));}catch(e){}
-  player.loadVideoById(id);
-};
-window.mvtPlay=function(){window.mvtWantPlay=true;if(player&&player.playVideo)player.playVideo();};
-window.mvtPause=function(){window.mvtWantPlay=false;if(player&&player.pauseVideo)player.pauseVideo();};
+window.mvtPlay=function(){if(player&&player.playVideo)player.playVideo();};
+window.mvtPause=function(){if(player&&player.pauseVideo)player.pauseVideo();};
 window.mvtSeek=function(sec){if(player&&player.seekTo)player.seekTo(sec,true);};
 window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.round(vol*100));};
 </script>
@@ -508,24 +515,33 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   void _handleJsMessage(String raw) {
-    if (_useNative) return;
+    if (_useNative || !isWebRoute) return;
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       final type = data['t'] as String?;
-      if (type == 'pause-observed') {
-        _diagnosticWebState = 2;
-        recordDiagnosticState(PlaybackDiagEvent.webPauseObserved,force:true);
-      } else if (type == 'ready') {
+      if (type == 'ready') {
         _iframeReady = true;
-        if (_resumeAt > Duration.zero) {
+        if (_webForeground.canPlay && wantsPlayback) {
           final sec=_resumeAt.inMilliseconds/1000;
-          unawaited(webViewController?.runJavaScript('window.mvtSeek($sec);').catchError((Object _){}));
+          unawaited(webViewController?.runJavaScript(
+              'window.mvtSeek($sec); window.mvtPlay();').catchError((Object _){}));
         }
       } else if (type == 'state') {
         final s = (data['s'] as num?)?.toInt() ?? -1;
         _diagnosticWebState = s;
         recordDiagnosticState(PlaybackDiagEvent.state);
-        if (_attempt.waiting && s != 1) return;
+        if (s == 2 && wantsPlayback) {
+          recordDiagnosticState(PlaybackDiagEvent.webPauseObserved,force:true);
+          _suspendWeb();
+          return;
+        }
+        if (!_webForeground.canPlay) {
+          if (s == 1) {
+            unawaited(webViewController?.runJavaScript('window.mvtPause();')
+                .catchError((Object _) {}));
+          }
+          return;
+        }
         if (s == 1) {
           if (!wantsPlayback) {
             unawaited(webViewController?.runJavaScript('window.mvtPause();').catchError((Object _) {}));
@@ -538,6 +554,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           isPlaying = false;
           isLoading = false;
         } else if (s == 3) {
+          isPlaying = false;
           isLoading = wantsPlayback;
         } else if (s == 0) {
           if (!wantsPlayback) return;
@@ -549,9 +566,11 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         _watchBuffer();
         notifyListeners();
       } else if (type == 'time') {
+        if (!_webForeground.acceptsProgress(wantsPlayback) || !isPlaying) return;
         final c = (data['c'] as num?)?.toDouble() ?? 0.0;
         final d = (data['d'] as num?)?.toDouble() ?? 0.0;
         final next=Duration(milliseconds:(c*1000).round());
+        if (!_webForeground.acceptPosition(next,wantsPlayback)) return;
         _progress(next);
         position=next;
         if (d > 0) {
@@ -560,6 +579,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         _maybeReportHistory(currentTrack, position, duration);
         notifyListeners();
       } else if (type == 'error') {
+        if (!_webForeground.canPlay || !wantsPlayback) return;
         final code = data['code']?.toString();
         _fail(_request, switch(code){
           '101'||'150'=>PlaybackIssue.denied,
@@ -572,7 +592,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
   String _cleanArtist(String raw) {
     final skipWords = {'video', 'lagu', 'song', 'live', 'music', 'official', 'podcast', 'album', 'ep', 'single', 'playlist'};
-    final parts = raw.split('•').map((s) => s.replaceAll(' - Topic', '').trim()).where((s) => s.isNotEmpty);
+    final parts = raw.split('â€¢').map((s) => s.replaceAll(' - Topic', '').trim()).where((s) => s.isNotEmpty);
     for (final p in parts) {
       final low = p.toLowerCase();
       if (skipWords.contains(low)) continue;
@@ -692,7 +712,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
       final added = <TrackItem>[];
 
-      // 1) Primary: YouTube Music Radio Mix (RDAMVM<vid>) — parity with Desktop src/app.rs
+      // 1) Primary: YouTube Music Radio Mix (RDAMVM<vid>) â€” parity with Desktop src/app.rs
       if (vid.isNotEmpty) {
         try {
           final radio = await YtMusicApi.fetchRadioTracks(vid);
@@ -772,7 +792,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     final tasteArtists = <String>[];
     final seenArtists = <String>{};
     void addTaste(String raw) {
-      final clean = _cleanArtist(raw.split('•').first.trim());
+      final clean = _cleanArtist(raw.split('â€¢').first.trim());
       if (clean.length < 2) return;
       final low = clean.toLowerCase();
       if (low == 'youtube' || low == 'youtube music' || low == 'spotify' || low == 'spotify artist') return;
@@ -850,7 +870,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     final combinedReleases = <TrackItem>[];
     final seenRel = <String>{};
     void addRel(TrackItem t) {
-      final norm = '${t.title.toLowerCase().trim()}|${t.artist.split('•').first.toLowerCase().trim()}';
+      final norm = '${t.title.toLowerCase().trim()}|${t.artist.split('â€¢').first.toLowerCase().trim()}';
       if (seenRel.add(norm)) combinedReleases.add(t);
     }
 
@@ -1068,8 +1088,17 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         engineLabel = 'WEB';
         diagnosticRoute = PlaybackRoute.web;
         recordDiagnosticState(PlaybackDiagEvent.route,force:true);
-        await _ensureWebViewReady(vid, id);
-        if (!_attempt.current(id)) return;
+        _pendingWebVideoId = vid;
+        if (!_webForeground.foreground) {
+          _suspendWeb();
+        } else {
+          // The resolver deadline is no longer useful after selecting a
+          // visible provider player. A foreground stall pauses, never destroys.
+          _attempt.started();
+          _watchBuffer();
+          await _ensureWebViewReady(vid, id);
+          if (!_attempt.current(id)) return;
+        }
       }
       unawaited(DbService.addHistory(track).catchError((Object _) {}));
       unawaited(_refillQueueIfNeeded(track));
@@ -1094,6 +1123,11 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   Future<void> retry() async {
     final track = currentTrack;
     if (track == null || isLoading) return;
+    if (isWebRoute && !_webForeground.foreground) return;
+    if (isWebRoute && errorMessage == null) {
+      await play();
+      return;
+    }
     await playTrack(track, resumeAt: retryPoint(position, duration));
   }
 
@@ -1104,6 +1138,24 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   /// Media buttons issue explicit, idempotent commands. Do not call retry
   /// just because the source is resolving or the current stream is buffering.
   Future<void> play() async {
+    if (isWebRoute) {
+      if (!_webForeground.userPlay() || wantsPlayback) return;
+      _intent.begin();
+      isLoading = true;
+      errorMessage = null;
+      _watchBuffer();
+      notifyListeners();
+      if (_iframeReady && webViewController != null) {
+        final seconds = position.inMilliseconds / 1000;
+        await webViewController?.runJavaScript(
+            'window.mvtSeek($seconds); window.mvtPlay();');
+      } else if (webViewController == null && _pendingWebVideoId != null) {
+        // This controller was not created while the app was in background.
+        // Create it only on explicit foreground Play.
+        await _ensureWebViewReady(_pendingWebVideoId!, _request);
+      }
+      return;
+    }
     final action = _intent.play(
       hasTrack: currentTrack != null, hasSource: _hasSource,
       loading: isLoading, failed: errorMessage != null,
@@ -1122,6 +1174,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   Future<void> pause() async {
+    if (isWebRoute) {
+      if (wantsPlayback) _suspendWeb();
+      return;
+    }
     final action = _intent.pause(
       starting: _attempt.waiting, hasSource: _hasSource,
     );
@@ -1152,6 +1208,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   Future<void> togglePlay() => wantsPlayback ? pause() : play();
 
   Future<void> seek(Duration to) async {
+    if (isWebRoute && !_webForeground.foreground) return;
+    if (isWebRoute) _webForeground.seek(to);
     position = to;
     notifyListeners();
     if (_useNative) {
@@ -1166,7 +1224,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   Future<void> playNext() async {
-    if (queue.isEmpty) return;
+    if (queue.isEmpty || (isWebRoute && !_webForeground.foreground)) return;
     if (repeat && currentIndex >= 0 && _hasSource) {
       final request = _request;
       await seek(Duration.zero);
@@ -1202,7 +1260,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   Future<void> playPrevious() async {
-    if (queue.isEmpty) return;
+    if (queue.isEmpty || (isWebRoute && !_webForeground.foreground)) return;
     if (position.inSeconds > 4) {
       await seek(Duration.zero);
       return;

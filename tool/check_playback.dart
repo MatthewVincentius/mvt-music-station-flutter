@@ -2,7 +2,9 @@ import 'dart:async';
 
 import '../lib/services/playback_attempt.dart';
 
+int passed = 0;
 void check(bool ok, String name) {
+  passed++;
   if (!ok) throw StateError(name);
 }
 
@@ -146,5 +148,41 @@ Future<void> main() async {
   intent.clear();
   check(intent.play(hasTrack:false, hasSource:false, loading:false, failed:false) ==
       TransportAction.none && !intent.requested, 'no media after task removal');
-  print('25 playback checks passed');
+  final web = WebForegroundGuard();
+  check(web.canPlay && web.watchdog(true,true), 'visible web playback can start and buffer');
+  final retainedPosition = const Duration(milliseconds: 26497);
+  final retainedDuration = const Duration(milliseconds: 249421);
+  check(web.transition(false,true), 'active web selection must pause on background');
+  web.suspend(retainedPosition);
+  intent.clear();
+  check(!web.userPlay() && !web.watchdog(true,true), 'background web pause stops watchdog and forbids media play');
+  check(!web.acceptsProgress(true), 'ignore stale background progress');
+  var observedPosition = retainedPosition;
+  var observedDuration = retainedDuration;
+  void simulatedTime(Duration p, Duration d, bool requested) {
+    if (web.acceptPosition(p,requested)) {
+      observedPosition = p;
+      if (d > Duration.zero) observedDuration = d;
+    }
+  }
+  simulatedTime(const Duration(milliseconds: 25497),Duration.zero,true);
+  check(observedPosition == retainedPosition && observedDuration == retainedDuration,
+      'background stale time and duration are ignored');
+  check(!web.transition(true,false), 'foreground return does not request playback');
+  check(web.resumeNotice && !web.canPlay && !web.watchdog(true,true),
+      'foreground return never starts hidden autoplay or watchdog');
+  check(!web.acceptsProgress(false), 'ignore stale position until explicit play');
+  check(web.userPlay() && web.canPlay && !web.resumeNotice, 'explicit foreground resume');
+  simulatedTime(Duration.zero,Duration.zero,true);
+  check(observedPosition == retainedPosition && observedDuration == retainedDuration,
+      'zero reset blocked during explicit resume');
+  simulatedTime(const Duration(milliseconds: 27000),retainedDuration,true);
+  check(observedPosition.inMilliseconds == 27000 && observedDuration == retainedDuration,
+      'actual new progress accepted without resetting duration');
+  web.suspend(observedPosition);
+  check(!web.watchdog(true,true), 'unsolicited provider pause does not fail/retry');
+  check(web.userPlay(), 'manual resume after provider pause');
+  web.resetSelection();
+  check(web.canPlay, 'new selection clears previous resume notice');
+  print('$passed playback checks passed');
 }

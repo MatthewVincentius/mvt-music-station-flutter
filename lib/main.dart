@@ -77,6 +77,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
+    _audio.setPlaybackForeground(state == AppLifecycleState.resumed);
     PlaybackDiagnostics.instance.record(PlaybackDiagEvent.lifecycle,
       {'lifecycle':state.name});
     _audio.recordDiagnosticState(PlaybackDiagEvent.state, force:true);
@@ -532,8 +533,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                 ),
                 child: Text(
                   expanded
-                      ? tr('Lebih sedikit ▴', 'Show less ▴')
-                      : tr('Selengkapnya ▾', 'Show more ▾'),
+                      ? tr('Lebih sedikit â–´', 'Show less â–´')
+                      : tr('Selengkapnya â–¾', 'Show more â–¾'),
                   style: TextStyle(
                     fontSize: 11,
                     color: expanded ? _palette.c1 : Colors.white70,
@@ -1212,6 +1213,18 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                     position: _audio.position,
                   ),
                 ),
+              if (_audio.isWebRoute) ...[
+                const SizedBox(height: 8),
+                Text(tr('WEB â€¢ Video harus terlihat; pemutaran latar belakang tidak tersedia.',
+                  'WEB â€¢ Video must be visible; background playback unavailable.'),
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+                if (_audio.webResumeNotice)
+                  TextButton.icon(
+                    onPressed: _audio.play,
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text(tr('Lanjutkan di aplikasi', 'Resume in app')),
+                  ),
+              ],
               if (_audio.isLoading) ...[
                 const SizedBox(height: 10),
                 const LinearProgressIndicator(),
@@ -1499,7 +1512,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
     final bgSurface = p.bgSurfaceFor(_darkMode);
     return MaterialApp(
       scaffoldMessengerKey: _messenger,
-      builder: (context, child) => MvtHiddenPlayerOverlay(child: child),
+      builder: (context, child) => MvtVisiblePlayerPanel(child: child, english: _lang == 'en'),
       debugShowCheckedModeBanner: false,
       title: 'MVT Music Station',
       theme: ThemeData.dark(useMaterial3: true).copyWith(
@@ -1550,7 +1563,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.1.2 TEST',
+                              'v2.1.2 WEB TEST',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),
