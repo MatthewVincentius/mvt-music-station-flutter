@@ -149,6 +149,8 @@ Future<void> main() async {
   check(intent.play(hasTrack:false, hasSource:false, loading:false, failed:false) ==
       TransportAction.none && !intent.requested, 'no media after task removal');
   final web = WebForegroundGuard();
+  check(!web.visible && !web.providerStarted(), 'unmounted provider cannot begin playback');
+  check(!web.surfaceTransition(true,false) && web.visible, 'actual mounted surface is visible');
   check(web.canPlay && web.watchdog(true,true), 'visible web playback can start and buffer');
   final retainedPosition = const Duration(milliseconds: 26497);
   final retainedDuration = const Duration(milliseconds: 249421);
@@ -183,6 +185,26 @@ Future<void> main() async {
   check(!web.watchdog(true,true), 'unsolicited provider pause does not fail/retry');
   check(web.userPlay(), 'manual resume after provider pause');
   web.resetSelection();
-  check(web.canPlay, 'new selection clears previous resume notice');
+  check(!web.canPlay && !web.resumeNotice, 'new selection resets notice and requires real video');
+  check(!web.surfaceTransition(true,false), 'visible Playing page mounted');
+  web.suspend(Duration.zero);
+  check(web.resumeNotice && !web.watchdog(false,false), 'cued provider waits indefinitely for red Play');
+  check(web.providerStarted() && !web.resumeNotice, 'actual red Play accepted after initial wait');
+  web.suspend(const Duration(seconds: 8));
+  check(web.providerStarted(), 'red Play accepted after a prior timeout/pause');
+  check(web.surfaceTransition(false,true), 'leaving Playing or covering route pauses active web');
+  web.suspend(const Duration(seconds: 9));
+  check(!web.providerStarted() && !web.userPlay(), 'hidden tab cannot start through callbacks or media');
+  check(!web.surfaceTransition(true,false) && web.resumeNotice,
+      'reopening Playing does not send automatic play');
+  check(web.providerStarted() && web.acceptsProgress(true), 'direct visible control resumes same source');
+  check(web.transition(false,true), 'background still pauses visible active provider');
+  web.suspend(const Duration(seconds: 10));
+  check(!web.providerStarted() && !web.userPlay(), 'background media and provider callbacks cannot restart');
+  check(!web.transition(true,false) && web.resumeNotice, 'foreground return alone cannot request play');
+  check(web.providerStarted(), 'official red Play works again while actually visible');
+  final nativeIntent = PlaybackIntent()..begin();
+  check(!web.surfaceTransition(false,false) && nativeIntent.requested,
+      'leaving Playing does not suspend native authorized source');
   print('$passed playback checks passed');
 }

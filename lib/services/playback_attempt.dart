@@ -145,15 +145,30 @@ class PlaybackIntent {
 // after a lifecycle transition or an unsolicited provider pause.
 class WebForegroundGuard {
   bool foreground = true;
+  bool surfaceVisible = false;
   bool resumeNotice = false;
+  bool get visible => foreground && surfaceVisible;
   Duration? _resumePosition;
   void resetSelection() {
     resumeNotice = false;
+    surfaceVisible = false;
     _resumePosition = null;
   }
   bool transition(bool visible, bool requested) {
     foreground = visible;
     return !visible && requested;
+  }
+  bool surfaceTransition(bool visible, bool requested) {
+    surfaceVisible = visible;
+    return !visible && requested;
+  }
+  // The standard embedded player owns its direct Play control. An observed
+  // provider start may reconcile the UI only while its real surface is visible.
+  // No Play command is emitted by this transition or by foreground return.
+  bool providerStarted() {
+    if (!visible) return false;
+    resumeNotice = false;
+    return true;
   }
   void suspend(Duration position) {
     resumeNotice = true;
@@ -172,11 +187,11 @@ class WebForegroundGuard {
     return true;
   }
   bool userPlay() {
-    if (!foreground) return false;
+    if (!visible) return false;
     resumeNotice = false;
     return true;
   }
-  bool get canPlay => foreground && !resumeNotice;
+  bool get canPlay => visible && !resumeNotice;
   bool acceptsProgress(bool requested) => canPlay && requested;
   bool watchdog(bool requested, bool loading) =>
       canPlay && requested && loading;

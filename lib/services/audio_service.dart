@@ -69,7 +69,9 @@ class MvtAudioController extends ChangeNotifier {
       'nativeState':_diagnosticNativeState.name, 'webState':_diagnosticWebState,
       'requested':wantsPlayback, 'playing':isPlaying, 'loading':isLoading,
       'nativeReady':_nativeReady, 'webReady':_iframeReady,
-      'webForeground':_webForeground.foreground, 'webResumeNotice':webResumeNotice,
+      'webForeground':_webForeground.foreground,
+      'webSurfaceVisible':_webForeground.surfaceVisible,
+      'webResumeNotice':webResumeNotice,
       'positionMs':position.inMilliseconds, 'durationMs':duration.inMilliseconds,
       'serviceInitialized':mediaHandler != null,
       if (failure != null || errorMessage != null) 'issue':(failure ?? issue).name,
@@ -80,12 +82,35 @@ class MvtAudioController extends ChangeNotifier {
   bool _iframeReady = false;
   final _webForeground = WebForegroundGuard();
   String? _pendingWebVideoId;
+  bool _preparingWeb = false;
   bool get isWebRoute => diagnosticRoute == PlaybackRoute.web;
   bool get webResumeNotice => isWebRoute && _webForeground.resumeNotice;
 
   void setPlaybackForeground(bool foreground) {
     if (_webForeground.transition(foreground, isWebRoute && wantsPlayback)) {
       _suspendWeb();
+    }
+  }
+
+  void setWebSurfaceVisible(bool visible) {
+    if (_webForeground.surfaceTransition(visible, isWebRoute && wantsPlayback)) {
+      _suspendWeb();
+    }
+  }
+
+  // Build a visible, cued provider player on the Playing page only. No Play
+  // request is emitted here or when the app returns to the foreground.
+  Future<void> prepareWebPlayer() async {
+    final video = _pendingWebVideoId;
+    if (!isWebRoute || !_webForeground.foreground || video == null ||
+        webViewController != null || _preparingWeb) return;
+    _preparingWeb = true;
+    try {
+      await _ensureWebViewReady(video, _request);
+    } catch (e) {
+      if (isWebRoute) _fail(_request, PlaybackIssue.classify(e, started:false));
+    } finally {
+      _preparingWeb = false;
     }
   }
 
@@ -440,7 +465,7 @@ class MvtAudioController extends ChangeNotifier {
 
   Future<void> _ensureWebViewReady(String initialVideoId, int id) async {
 
-    if (!_webForeground.canPlay || !wantsPlayback) return;
+    if (!_webForeground.foreground || !isWebRoute) return;
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.transparent)
@@ -451,7 +476,7 @@ class MvtAudioController extends ChangeNotifier {
         },
       );
 
-    if(!_attempt.current(id) || !_webForeground.canPlay || !wantsPlayback)return;
+    if(!_attempt.current(id) || !_webForeground.foreground || !isWebRoute)return;
     webViewController=ctrl;
     webViewReadyNotifier.value=true;
     await ctrl.loadHtmlString(
@@ -463,6 +488,7 @@ class MvtAudioController extends ChangeNotifier {
 
   String _buildMinimalHtml(String vid) {
     final safeVid = Uri.encodeQueryComponent(vid);
+    final start = _resumeAt.inSeconds;
     return '''
 <!DOCTYPE html>
 <html>
@@ -475,7 +501,7 @@ class MvtAudioController extends ChangeNotifier {
 <iframe id="p" width="100%" height="100%" frameborder="0"
   referrerpolicy="strict-origin-when-cross-origin"
   allow="autoplay; encrypted-media"
-  src="https://www.youtube-nocookie.com/embed/$safeVid?enablejsapi=1&autoplay=0&playsinline=1&controls=1&rel=0&origin=https%3A%2F%2Fwww.youtube-nocookie.com"></iframe>
+  src="https://www.youtube-nocookie.com/embed/$safeVid?enablejsapi=1&autoplay=0&start=$start&playsinline=1&controls=1&rel=0&origin=https%3A%2F%2Fwww.youtube-nocookie.com"></iframe>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 var player=null,timer=null;
@@ -521,11 +547,11 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       final type = data['t'] as String?;
       if (type == 'ready') {
         _iframeReady = true;
-        if (_webForeground.canPlay && wantsPlayback) {
-          final sec=_resumeAt.inMilliseconds/1000;
-          unawaited(webViewController?.runJavaScript(
-              'window.mvtSeek($sec); window.mvtPlay();').catchError((Object _){}));
-        }
+        // The user's actual standard player Play control starts playback.
+        // Loading a view or returning to this route never starts audio.
+        unawaited(webViewController?.runJavaScript('window.mvtVol($volume);')
+            .catchError((Object _) {}));
+        notifyListeners();
       } else if (type == 'state') {
         final s = (data['s'] as num?)?.toInt() ?? -1;
         _diagnosticWebState = s;
@@ -535,21 +561,20 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           _suspendWeb();
           return;
         }
-        if (!_webForeground.canPlay) {
-          if (s == 1) {
+        if (s == 1) {
+          if (!_webForeground.providerStarted()) {
             unawaited(webViewController?.runJavaScript('window.mvtPause();')
                 .catchError((Object _) {}));
-          }
-          return;
-        }
-        if (s == 1) {
-          if (!wantsPlayback) {
-            unawaited(webViewController?.runJavaScript('window.mvtPause();').catchError((Object _) {}));
             return;
           }
+          // A genuine start from the visible provider controls must not be
+          // rejected merely because our intent was cleared by a prior pause.
+          _intent.begin();
           isPlaying = true;
           isLoading = _attempt.waiting;
           errorMessage = null;
+        } else if (!_webForeground.visible) {
+          return;
         } else if (s == 2) {
           isPlaying = false;
           isLoading = false;
@@ -579,11 +604,11 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         _maybeReportHistory(currentTrack, position, duration);
         notifyListeners();
       } else if (type == 'error') {
-        if (!_webForeground.canPlay || !wantsPlayback) return;
+        if (!_webForeground.visible) return;
         final code = data['code']?.toString();
         _fail(_request, switch(code){
           '101'||'150'=>PlaybackIssue.denied,
-          '100'=>PlaybackIssue.unavailable,
+          '100'||'153'=>PlaybackIssue.unavailable,
           _=>_attempt.waiting?PlaybackIssue.start:PlaybackIssue.interrupted,
         });
       }
@@ -1089,16 +1114,11 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         diagnosticRoute = PlaybackRoute.web;
         recordDiagnosticState(PlaybackDiagEvent.route,force:true);
         _pendingWebVideoId = vid;
-        if (!_webForeground.foreground) {
-          _suspendWeb();
-        } else {
-          // The resolver deadline is no longer useful after selecting a
-          // visible provider player. A foreground stall pauses, never destroys.
-          _attempt.started();
-          _watchBuffer();
-          await _ensureWebViewReady(vid, id);
-          if (!_attempt.current(id)) return;
-        }
+        // A visible WEB selection is cued, not autoplayed. Until the actual
+        // Playing page is mounted, do not instantiate or start the provider.
+        // The user's explicit red Play must remain usable even after waiting.
+        _suspendWeb();
+        if (!_attempt.current(id)) return;
       }
       unawaited(DbService.addHistory(track).catchError((Object _) {}));
       unawaited(_refillQueueIfNeeded(track));
@@ -1123,7 +1143,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   Future<void> retry() async {
     final track = currentTrack;
     if (track == null || isLoading) return;
-    if (isWebRoute && !_webForeground.foreground) return;
+    if (isWebRoute && !_webForeground.visible) return;
     if (isWebRoute && errorMessage == null) {
       await play();
       return;
@@ -1149,10 +1169,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         final seconds = position.inMilliseconds / 1000;
         await webViewController?.runJavaScript(
             'window.mvtSeek($seconds); window.mvtPlay();');
-      } else if (webViewController == null && _pendingWebVideoId != null) {
-        // This controller was not created while the app was in background.
-        // Create it only on explicit foreground Play.
-        await _ensureWebViewReady(_pendingWebVideoId!, _request);
+      } else {
+        // No ready embedded player. Keep an honest paused state; the actual
+        // visible player will become ready and the user can press its Play.
+        _suspendWeb();
       }
       return;
     }
@@ -1208,7 +1228,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   Future<void> togglePlay() => wantsPlayback ? pause() : play();
 
   Future<void> seek(Duration to) async {
-    if (isWebRoute && !_webForeground.foreground) return;
+    if (isWebRoute && !_webForeground.visible) return;
     if (isWebRoute) _webForeground.seek(to);
     position = to;
     notifyListeners();
@@ -1224,7 +1244,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   Future<void> playNext() async {
-    if (queue.isEmpty || (isWebRoute && !_webForeground.foreground)) return;
+    if (queue.isEmpty || (isWebRoute && !_webForeground.visible)) return;
     if (repeat && currentIndex >= 0 && _hasSource) {
       final request = _request;
       await seek(Duration.zero);
@@ -1260,7 +1280,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   }
 
   Future<void> playPrevious() async {
-    if (queue.isEmpty || (isWebRoute && !_webForeground.foreground)) return;
+    if (queue.isEmpty || (isWebRoute && !_webForeground.visible)) return;
     if (position.inSeconds > 4) {
       await seek(Duration.zero);
       return;

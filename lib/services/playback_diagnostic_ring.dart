@@ -17,7 +17,7 @@ class PlaybackDiagnosticRing {
 
   static const _boolKeys = {
     'enabled', 'serviceInitialized', 'requested', 'playing', 'loading',
-    'nativeReady', 'webReady', 'webForeground', 'webResumeNotice', 'focusBegin', 'isInteractive', 'isDeviceIdle',
+    'nativeReady', 'webReady', 'webForeground', 'webSurfaceVisible', 'webResumeNotice', 'focusBegin', 'isInteractive', 'isDeviceIdle',
     'powerSaveMode', 'batteryOptimizationExempt', 'backgroundRestricted',
     'notificationsEnabled', 'serviceRunning', 'serviceForeground',
   };

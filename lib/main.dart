@@ -71,6 +71,13 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
   bool _showingError = false;
   bool _warnedMediaService = false;
   bool _visible = true;
+  bool _wasWebRoute = false;
+  final _webRouteObserver = RouteObserver<ModalRoute<dynamic>>();
+
+  void _selectTab(int tab) {
+    if (tab != 2) _audio.setWebSurfaceVisible(false);
+    if (mounted) setState(() => _tab = tab);
+  }
   int _lastFrame = 0;
   final _clock = Stopwatch()..start();
 
@@ -89,6 +96,9 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
 
   void _refreshPlayer() {
     if (!mounted || !_visible) return;
+    final newWebRoute = _audio.isWebRoute && !_wasWebRoute;
+    _wasWebRoute = _audio.isWebRoute;
+    if (newWebRoute && _tab != 2) _tab = 2;
     if (!_warnedMediaService && _audio.wantsPlayback &&
         MvtAudioController.mediaServiceInitFailed &&
         defaultTargetPlatform == TargetPlatform.android) {
@@ -533,8 +543,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                 ),
                 child: Text(
                   expanded
-                      ? tr('Lebih sedikit â–´', 'Show less â–´')
-                      : tr('Selengkapnya â–¾', 'Show more â–¾'),
+                      ? tr('Lebih sedikit', 'Show less')
+                      : tr('Selengkapnya', 'Show more'),
                   style: TextStyle(
                     fontSize: 11,
                     color: expanded ? _palette.c1 : Colors.white70,
@@ -1113,7 +1123,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
         .clamp(0.0, durMs).toDouble();
     final canSeek = cur != null && !_audio.isLoading && _audio.duration > Duration.zero;
 
-    return ListView(
+    final controls = ListView(
       physics: _scroll, key: ValueKey(_speed),
       padding: const EdgeInsets.only(bottom: 100),
       children: [
@@ -1161,7 +1171,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                 ],
               ),
               const SizedBox(height: 12),
-              if (cur != null && cur.thumbnail.isNotEmpty)
+              if (!_audio.isWebRoute && cur != null && cur.thumbnail.isNotEmpty)
                 Container(
                   height: 236,
                   width: double.infinity,
@@ -1204,7 +1214,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                 style: const TextStyle(color: Colors.white60, fontSize: 13),
               ),
               const SizedBox(height: 12),
-              if (!_lite && _tab == 2)
+              if (!_audio.isWebRoute && !_lite && _tab == 2)
                 TickerMode(
                   enabled: _audio.isPlaying && !_audio.isLoading && _audio.position > Duration.zero,
                   child: GradientVisualizer(
@@ -1215,8 +1225,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                 ),
               if (_audio.isWebRoute) ...[
                 const SizedBox(height: 8),
-                Text(tr('WEB â€¢ Video harus terlihat; pemutaran latar belakang tidak tersedia.',
-                  'WEB â€¢ Video must be visible; background playback unavailable.'),
+                Text(tr('WEB: Video harus terlihat; pemutaran latar belakang tidak tersedia.',
+                  'WEB: Video must be visible; background playback unavailable.'),
                   textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
                 if (_audio.webResumeNotice)
                   TextButton.icon(
@@ -1338,6 +1348,19 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
         ),
       ],
     );
+    if (!_audio.isWebRoute) return controls;
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxHeight < 245 || constraints.maxWidth < 200) {
+        return Center(child: Text(tr('Putar perangkat agar video terlihat.',
+            'Rotate device to make the video visible.')));
+      }
+      return Column(children: [
+        MvtWebPlayerPanel(
+          controller: _audio, visible: _tab == 2 && _visible,
+          routeObserver: _webRouteObserver, english: _lang == 'en'),
+        Expanded(child: controls),
+      ]);
+    });
   }
 
   Widget _buildSearchTab(BuildContext ctx) {
@@ -1418,7 +1441,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
           color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
-          onTap: () => setState(() => _tab = 2),
+          onTap: () => _selectTab(2),
           child: Container(
             height: 62,
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1512,7 +1535,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
     final bgSurface = p.bgSurfaceFor(_darkMode);
     return MaterialApp(
       scaffoldMessengerKey: _messenger,
-      builder: (context, child) => MvtVisiblePlayerPanel(child: child, english: _lang == 'en'),
+      navigatorObservers: [_webRouteObserver],
       debugShowCheckedModeBanner: false,
       title: 'MVT Music Station',
       theme: ThemeData.dark(useMaterial3: true).copyWith(
@@ -1563,7 +1586,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.1.2 WEB TEST',
+                              'v2.1.2 WEB CTRL TEST',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),
@@ -1625,7 +1648,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                                 backgroundColor: Colors.transparent,
                                 indicatorColor: p.softPrimary,
                                 selectedIndex: _tab,
-                                onDestinationSelected: (i) => setState(() => _tab = i),
+                                onDestinationSelected: _selectTab,
                                 destinations: [
                                   NavigationDestination(icon: const Icon(Icons.home_rounded), label: tr('Beranda', 'Home')),
                                   NavigationDestination(icon: const Icon(Icons.search_rounded), label: tr('Cari', 'Search')),

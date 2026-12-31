@@ -596,7 +596,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 20),
         Center(
           child: Text(
-            'MVT Music Station Mobile v2.1.2 WEB TEST\nMade by Matthew Vincentius',
+            'MVT Music Station Mobile v2.1.2 WEB CTRL TEST\nMade by Matthew Vincentius',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.white54),
           ),
