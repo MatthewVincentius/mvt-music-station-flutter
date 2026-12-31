@@ -2,7 +2,7 @@ name: Build MVT Music Station (Android APK & iOS IPA)
 
 on:
   push:
-    branches: [ main, master, fix/contextual-readings-210, fix/android-player-continuity-211, diag/android-background-212, fix/web-foreground-212, fix/web-visible-controls-212, fix/authorized-playback-identity-212, fix/lockscreen-skip-212 ]
+    branches: [ main, master, fix/contextual-readings-210, fix/android-player-continuity-211, diag/android-background-212, fix/web-foreground-212, fix/web-visible-controls-212, fix/authorized-playback-identity-212, fix/lockscreen-skip-212, release/android-2.1.2 ]
   workflow_dispatch:
     inputs:
       android_release:
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build-android:
-    if: "github.event_name == 'workflow_dispatch' && inputs.android_release && (github.ref_name == 'main' || github.ref_name == 'master' || github.ref_name == 'fix/contextual-readings-210' || github.ref_name == 'fix/android-player-continuity-211' || github.ref_name == 'diag/android-background-212' || github.ref_name == 'fix/web-foreground-212' || github.ref_name == 'fix/web-visible-controls-212' || github.ref_name == 'fix/authorized-playback-identity-212' || github.ref_name == 'fix/lockscreen-skip-212')"
+    if: "github.event_name == 'workflow_dispatch' && inputs.android_release && (github.ref_name == 'main' || github.ref_name == 'master' || github.ref_name == 'fix/contextual-readings-210' || github.ref_name == 'fix/android-player-continuity-211' || github.ref_name == 'diag/android-background-212' || github.ref_name == 'fix/web-foreground-212' || github.ref_name == 'fix/web-visible-controls-212' || github.ref_name == 'fix/authorized-playback-identity-212' || github.ref_name == 'fix/lockscreen-skip-212' || github.ref_name == 'release/android-2.1.2')"
     needs: [qa-japanese-dictionary]
     name: Build and verify signed Android APK
     runs-on: ubuntu-latest
@@ -83,7 +83,12 @@ jobs:
           import re, pathlib
           p = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           txt = p.read_text(encoding="utf-8")
-          txt = re.sub(r'android:label="[^"]*"', 'android:label="MVT Music Station TEST"', txt, count=1)
+          version_line = re.search(r'^version:\s*([^+\s]+)\+\d+\s*$', pathlib.Path("pubspec.yaml").read_text(encoding="utf-8"), re.MULTILINE)
+          assert version_line, "missing app version"
+          stable = re.fullmatch(r'\d+\.\d+\.\d+', version_line.group(1)) is not None
+          label = "MVT Music Station" if stable else "MVT Music Station TEST"
+          txt = re.sub(r'android:label="[^"]*"', f'android:label="{label}"', txt, count=1)
+          print("Android application label:", label)
           perms = [
               "android.permission.INTERNET",
               "android.permission.ACCESS_NETWORK_STATE",
@@ -392,7 +397,10 @@ jobs:
           full="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
           version="${full%%+*}"
           code="${full##*+}"
-          if [[ "$GITHUB_REF_NAME" == "fix/lockscreen-skip-212" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "release/android-2.1.2" ]]; then
+            test "$version" = "2.1.2"
+            test "$code" = "50"
+          elif [[ "$GITHUB_REF_NAME" == "fix/lockscreen-skip-212" ]]; then
             test "$version" = "2.1.2-transporttest"
             test "$code" = "49"
           elif [[ "$GITHUB_REF_NAME" == "fix/authorized-playback-identity-212" ]]; then

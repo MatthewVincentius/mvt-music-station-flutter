@@ -1,9 +1,12 @@
-## MVT Music Station Mobile 2.1.2 — Android (build 44)
+## MVT Music Station Mobile 2.1.2 - Android (build 50)
 
-- Memisahkan niat pemutaran dari kondisi audio siap/buffering; tombol media Play tidak memulai ulang sumber yang sedang dimuat.
-- Menyatukan masa hidup pemutar dan layanan audio Android, tanpa memaksa semua WebView atau menghapus callback pencarian ketika layar berubah.
-- Menjaga pilihan lagu saat Pause membatalkan pemuatan awal dan membersihkan sesi saat task sengaja ditutup.
-- Menggunakan package ID dan sertifikat permanen yang sama dengan Android 2.1.1. Pengguna 2.1.1 dapat memperbarui tanpa mencopot aplikasi. Peringatan migrasi dari 2.1.0 di bawah tetap berlaku.
+- Kontrol media layar kunci membedakan niat Putar/Pause, pemuatan, buffering, dan audio yang benar-benar berjalan. Perpindahan lagu otomatis maupun Next/Previous menjaga niat pemutaran, mencegah pekerjaan lama memulai ulang lagu, dan mengurangi pembaruan kontrol yang berulang.
+- Next ketika sengaja dijeda hanya memilih lagu berikutnya; audio tidak dimulai sampai pengguna menekan Putar. Pause membatalkan pemuatan yang masih menunggu, dan menutup task dari Recents menghentikan sesi.
+- Pemutaran latar belakang untuk media lokal atau sumber native yang mengizinkannya; sumber video WEB memakai pemutar resmi yang terlihat di halaman Putar. WEB dapat dijeda ketika aplikasi/halaman tidak terlihat. Buka kembali halaman Putar dan tekan tombol Play pada video; pembatasan sumber tetap dihormati.
+- Waktu tunggu terbatas untuk sumber lokal yang sah lebih toleran; pemutar menghindari panggilan Stop/Volume dan pekerjaan metadata yang tidak diperlukan. Kualitas sumber audio tidak diubah; waktu mulai dan kesinambungan tetap bergantung pada sumber, jaringan, dan perangkat.
+- Diagnostik lokal opsional di Pengaturan mencatat fase pemuatan, status pemutaran, dan perintah media. Tidak dikirim otomatis dan mengecualikan judul, URL, cookie, token, dan lirik.
+- Romaji Jepang berbasis konteks, lirik manual, penanda waktu, cache, pustaka offline, dan pengaturan dari 2.1.1 dipertahankan. Korpus 200 contoh sintetis tetap lulus; pelafalan semua rekaman tidak dijamin.
+- APK memakai package ID dan sertifikat rilis permanen yang sama dengan 2.1.1. Pengguna 2.1.1 dapat memperbarui tanpa mencopot aplikasi. Peringatan migrasi dari 2.1.0 di bawah tetap berlaku.
 
 ## MVT Music Station Mobile 2.1.1 — Android (build 43)
 

@@ -28,7 +28,13 @@ APK 2.1.1 dan 2.1.2 menggunakan package ID yang sama (com.mvt.musicstation.mvt_m
 
 ## Mendengarkan musik
 
-Cari lagu melalui **Cari**, lalu buka **Putar** untuk melihat antrean dan mengatur pengulangan. Pilih **Unduh** untuk menyimpan lagu yang tersedia dan boleh Anda simpan. Di **Pustaka → Offline**, ketuk lagu untuk memutar koleksi lokal atau gunakan ikon hapus untuk mengosongkan ruang.
+Cari lagu melalui **Cari**, lalu buka **Putar** untuk melihat antrean dan mengatur pengulangan. Pemutaran native yang didukung sumbernya dan file audio lokal dapat tetap berjalan saat aplikasi diminimalkan atau layar dikunci. Next/Previous saat sedang Pause mengganti pilihan tanpa memulai audio sampai Anda menekan Putar. Menutup aplikasi dari Recents menghentikan sesi.
+
+Jika sumber memakai pemutar video **WEB**, video resmi harus terlihat di halaman Putar. Pemutaran WEB tidak tersedia di latar belakang; buka halaman Putar dan tekan tombol Play pada video untuk melanjutkan. Jika sumber menolak pemutaran, pembatasan tersebut tetap berlaku. Waktu pemuatan dan buffering bergantung pada sumber, koneksi, dan perangkat.
+
+Pilih **Unduh** hanya untuk rekaman yang tersedia dan boleh Anda simpan. Di **Pustaka → Offline**, ketuk lagu untuk memutar koleksi lokal atau gunakan ikon hapus untuk mengosongkan ruang.
+
+Untuk melaporkan masalah, buka **Pengaturan → Diagnostik pemutaran (lokal)**. Perekaman bersifat opsional dan disimpan di perangkat; salin laporan hanya jika Anda ingin membagikannya. Judul lagu, URL, akun, cookie, token, dan lirik tidak dimasukkan.
 
 ## Tampilan
 
