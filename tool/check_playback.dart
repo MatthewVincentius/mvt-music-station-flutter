@@ -123,5 +123,28 @@ Future<void> main() async {
         Duration.zero,
     'restart at end',
   );
-  print('15 playback checks passed');
+  final intent = PlaybackIntent();
+  intent.begin();
+  check(intent.requested, 'start advertises foreground playback before first sample');
+  check(intent.play(hasTrack:true, hasSource:false, loading:true, failed:false) ==
+      TransportAction.none, 'duplicate media play during lookup never restarts');
+  check(intent.play(hasTrack:true, hasSource:true, loading:true, failed:false) ==
+      TransportAction.none, 'duplicate media play during rebuffer never restarts');
+  check(intent.pause(starting:false, hasSource:true) == TransportAction.pause &&
+      !intent.requested, 'pause existing stream during buffering');
+  check(intent.pause(starting:false, hasSource:true) == TransportAction.none,
+      'duplicate pause does not reload');
+  check(intent.play(hasTrack:true, hasSource:true, loading:false, failed:false) ==
+      TransportAction.resume && intent.requested, 'resume same native or web source');
+  check(intent.pause(starting:true, hasSource:false) ==
+      TransportAction.cancelStartup && !intent.requested, 'pause startup cancels resolver');
+  check(intent.play(hasTrack:true, hasSource:false, loading:false, failed:false) ==
+      TransportAction.retry, 'explicit play after cancelled startup selects once');
+  intent.clear();
+  check(intent.play(hasTrack:true, hasSource:false, loading:false, failed:true) ==
+      TransportAction.retry, 'explicit failed-source retry');
+  intent.clear();
+  check(intent.play(hasTrack:false, hasSource:false, loading:false, failed:false) ==
+      TransportAction.none && !intent.requested, 'no media after task removal');
+  print('25 playback checks passed');
 }

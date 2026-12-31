@@ -41,10 +41,14 @@ class MvtAudioController extends ChangeNotifier {
 
   final _cache = PlaybackCache(getTemporaryDirectory);
   final _attempt = PlaybackAttempt();
+  final _intent = PlaybackIntent();
+  bool get wantsPlayback => _intent.requested;
   int _request = 0;
   int _source = 0;
   bool _nativeReady = false;
   Timer? _stall;
+  StreamSubscription<void>? _noisySubscription;
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSubscription;
   Completer<bool>? _firstAudio;
 
   void _signal(bool value) {
@@ -53,6 +57,7 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   void _invalidate({String? keep}) {
+    _intent.clear();
     _cancelResolver();
     _playingStream=null;
     _cache.cancelExcept(keep);
@@ -137,7 +142,7 @@ class MvtAudioController extends ChangeNotifier {
   void _watchBuffer() {
     if (_attempt.waiting) return;
     final id = _request;
-    if (isLoading) {
+    if (isLoading && wantsPlayback) {
       _stall ??= Timer(const Duration(seconds: 12), () => _fail(id, PlaybackIssue.buffering));
     } else {
       _stall?.cancel();
@@ -146,6 +151,7 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   void _playNative(int id) {
+    if (!wantsPlayback || !_attempt.current(id)) return;
     final source = _source;
     unawaited(
       _player.play().catchError((Object e) {
@@ -266,9 +272,11 @@ class MvtAudioController extends ChangeNotifier {
       },
     );
     _player.playerStateStream.listen((st) {
-      if (!_useNative || !_attempt.current(_request)) return;
+      if (!_useNative || !_nativeReady || !_attempt.current(_request)) return;
       if (_attempt.waiting) return;
       if (st.processingState == ProcessingState.completed) {
+        if (!wantsPlayback) return;
+        _intent.clear();
         _stall?.cancel();
         _stall = null;
         isPlaying = false;
@@ -277,10 +285,12 @@ class MvtAudioController extends ChangeNotifier {
         playNext();
         return;
       }
-      isPlaying = st.playing;
-      isLoading =
-          st.processingState == ProcessingState.loading ||
-          st.processingState == ProcessingState.buffering;
+      isPlaying = st.playing && wantsPlayback;
+      // A decoder can buffer while paused. Only live playback should trigger
+      // the media-session buffering state and the stall watchdog.
+      isLoading = wantsPlayback &&
+          (st.processingState == ProcessingState.loading ||
+           st.processingState == ProcessingState.buffering);
       _watchBuffer();
       if (isPlaying) errorMessage = null;
       notifyListeners();
@@ -312,6 +322,17 @@ class MvtAudioController extends ChangeNotifier {
     try {
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.music());
+      if (instance != this) return;
+      // A permanent focus loss or headphone unplug must clear media intent,
+      // even though just_audio handles temporary interruptions itself.
+      _noisySubscription = session.becomingNoisyEventStream.listen((_) {
+        unawaited(pause());
+      });
+      _interruptionSubscription = session.interruptionEventStream.listen((event) {
+        if (event.begin && event.type == AudioInterruptionType.unknown) {
+          unawaited(pause());
+        }
+      });
     } catch (_) {}
   }
 
@@ -436,6 +457,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         final s = (data['s'] as num?)?.toInt() ?? -1;
         if (_attempt.waiting && s != 1) return;
         if (s == 1) {
+          if (!wantsPlayback) {
+            unawaited(webViewController?.runJavaScript('window.mvtPause();').catchError((Object _) {}));
+            return;
+          }
           isPlaying = true;
           isLoading = _attempt.waiting;
           errorMessage = null;
@@ -443,8 +468,10 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           isPlaying = false;
           isLoading = false;
         } else if (s == 3) {
-          isLoading = true;
+          isLoading = wantsPlayback;
         } else if (s == 0) {
+          if (!wantsPlayback) return;
+          _intent.clear();
           isPlaying = false;
           isLoading = false;
           playNext();
@@ -816,6 +843,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     );
     final id = _attempt.begin(const Duration(seconds: 20), _fail);
     _request = id;
+    _intent.begin();
     _resumeAt = resumeAt;
     _useNative = false;
     isPlaying = false;
@@ -990,34 +1018,63 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
   Future<void> retry() async {
     final track = currentTrack;
-    if (track != null) {
-      final resume = errorMessage == null ? Duration.zero : retryPoint(position,duration);
-      await playTrack(track,resumeAt:resume);
+    if (track == null || isLoading) return;
+    await playTrack(track, resumeAt: retryPoint(position, duration));
+  }
+
+  bool get _hasSource =>
+      (_useNative && _nativeReady) ||
+      (!_useNative && _iframeReady && webViewController != null);
+
+  /// Media buttons issue explicit, idempotent commands. Do not call retry
+  /// just because the source is resolving or the current stream is buffering.
+  Future<void> play() async {
+    final action = _intent.play(
+      hasTrack: currentTrack != null, hasSource: _hasSource,
+      loading: isLoading, failed: errorMessage != null,
+    );
+    if (action == TransportAction.none) return;
+    if (action == TransportAction.retry) {
+      await retry();
+      return;
+    }
+    notifyListeners();
+    if (_useNative) {
+      _playNative(_request);
+    } else {
+      await webViewController?.runJavaScript('window.mvtPlay();');
     }
   }
 
-  Future<void> togglePlay() async {
-    if (errorMessage != null || isLoading) return retry();
+  Future<void> pause() async {
+    final action = _intent.pause(
+      starting: _attempt.waiting, hasSource: _hasSource,
+    );
+    if (action == TransportAction.none) return;
+    _stall?.cancel();
+    _stall = null;
+    isPlaying = false;
+    isLoading = false;
+    if (action == TransportAction.cancelStartup) {
+      // Explicit Pause before the first audio cancels pending resolution.
+      // Preserve the selection and position for a later explicit Play.
+      _invalidate();
+      _useNative = false;
+      notifyListeners();
+      try {
+        await _player.stop();
+      } catch (_) {}
+      return;
+    }
+    notifyListeners();
     if (_useNative) {
-      if (isPlaying) {
-        await _player.pause();
-      } else {
-        _playNative(_request);
-      }
-      return;
-    }
-    final ctrl = webViewController;
-    if (!_iframeReady || ctrl == null) {
-      final track = currentTrack;
-      if (track != null) await playTrack(track);
-      return;
-    }
-    if (isPlaying) {
-      await ctrl.runJavaScript('window.mvtPause();');
+      await _player.pause();
     } else {
-      await ctrl.runJavaScript('window.mvtPlay();');
+      await webViewController?.runJavaScript('window.mvtPause();');
     }
   }
+
+  Future<void> togglePlay() => wantsPlayback ? pause() : play();
 
   Future<void> seek(Duration to) async {
     position = to;
@@ -1035,8 +1092,12 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
 
   Future<void> playNext() async {
     if (queue.isEmpty) return;
-    if (repeat && currentIndex >= 0) {
+    if (repeat && currentIndex >= 0 && _hasSource) {
+      final request = _request;
       await seek(Duration.zero);
+      if (!_attempt.current(request)) return;
+      _intent.begin();
+      notifyListeners();
       if (_useNative) {
         _playNative(_request);
       } else {
@@ -1080,6 +1141,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
   @override
   void dispose() {
     if (instance == this) instance = null;
+    unawaited(_noisySubscription?.cancel());
+    unawaited(_interruptionSubscription?.cancel());
     _invalidate();
     _player.dispose();
     webViewReadyNotifier.value = false;

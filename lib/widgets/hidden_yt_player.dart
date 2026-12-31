@@ -24,7 +24,7 @@ class MvtHiddenPlayerOverlay extends StatelessWidget {
               child: IgnorePointer(
                 child: Opacity(
                   opacity: 0.01,
-                  child: WebViewWidget(controller: ctrl),
+                  child: WebViewWidget(key: ObjectKey(ctrl), controller: ctrl),
                 ),
               ),
             );

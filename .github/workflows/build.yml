@@ -2,7 +2,7 @@ name: Build MVT Music Station (Android APK & iOS IPA)
 
 on:
   push:
-    branches: [ main, master, fix/contextual-readings-210 ]
+    branches: [ main, master, fix/contextual-readings-210, fix/android-player-continuity-211 ]
   workflow_dispatch:
     inputs:
       android_release:
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build-android:
-    if: "github.event_name == 'workflow_dispatch' && inputs.android_release && (github.ref_name == 'main' || github.ref_name == 'master' || github.ref_name == 'fix/contextual-readings-210')"
+    if: "github.event_name == 'workflow_dispatch' && inputs.android_release && (github.ref_name == 'main' || github.ref_name == 'master' || github.ref_name == 'fix/contextual-readings-210' || github.ref_name == 'fix/android-player-continuity-211')"
     needs: [qa-japanese-dictionary]
     name: Build and verify signed Android APK
     runs-on: ubuntu-latest
@@ -61,6 +61,7 @@ jobs:
         run: |
           dart tool/check_cues.dart
           dart tool/check_playback.dart
+          flutter test test/media_handler_test.dart
           dart tool/check_playback_cache.dart
           dart tool/check_japanese_context.dart
 
@@ -116,17 +117,12 @@ jobs:
               new_kt = (
                   f"{pkg_line}\n\n"
                   "import android.Manifest\n"
-                  "import android.content.Context\n"
                   "import android.content.pm.PackageManager\n"
                   "import android.os.Build\n"
                   "import android.os.Bundle\n"
                   "import android.os.Handler\n"
                   "import android.os.Looper\n"
-                  "import android.os.PowerManager\n"
-                  "import android.view.View\n"
-                  "import android.view.ViewGroup\n"
                   "import android.webkit.CookieManager\n"
-                  "import android.webkit.WebView\n"
                   "import androidx.core.app.ActivityCompat\n"
                   "import androidx.core.content.ContextCompat\n"
                   "import com.ryanheise.audioservice.AudioServiceActivity\n"
@@ -175,8 +171,7 @@ jobs:
                   "    }\n"
                   "}\n\n"
                   "class MainActivity : AudioServiceActivity() {\n"
-                  "    private var wakeLock: PowerManager.WakeLock? = null\n"
-                  "    private val bgHandler = Handler(Looper.getMainLooper())\n"
+                  "    private val resolverHandler = Handler(Looper.getMainLooper())\n"
                   "    private var newPipeReady = false\n\n"
                   "    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n"
                   "        super.configureFlutterEngine(flutterEngine)\n"
@@ -205,9 +200,9 @@ jobs:
                   "                            }.maxByOrNull { it.averageBitrate }\n"
                   "                            val best = m4a ?: streams.maxByOrNull { it.averageBitrate }\n"
                   "                            val out = best?.content\n"
-                  "                            bgHandler.post { result.success(if (out.isNullOrEmpty()) null else out) }\n"
+                  "                            resolverHandler.post { result.success(if (out.isNullOrEmpty()) null else out) }\n"
                   "                        } catch (_: Throwable) {\n"
-                  "                            bgHandler.post { result.success(null) }\n"
+                  "                            resolverHandler.post { result.success(null) }\n"
                   "                        }\n"
                   "                    }.start()\n"
                   "                } else {\n"
@@ -263,80 +258,14 @@ jobs:
                   "            }\n"
                   "        }\n"
                   "    }\n\n"
-                  "    private fun acquireWakeLock() {\n"
-                  "        try {\n"
-                  "            if (wakeLock == null) {\n"
-                  "                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager\n"
-                  "                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, \"mvt:audio_bg\")\n"
-                  "                wakeLock?.setReferenceCounted(false)\n"
-                  "            }\n"
-                  "            if (wakeLock?.isHeld == false) {\n"
-                  "                wakeLock?.acquire(6 * 60 * 60 * 1000L)\n"
-                  "            }\n"
-                  "        } catch (_: Throwable) {}\n"
-                  "    }\n\n"
-                  "    private fun releaseWakeLock() {\n"
-                  "        try {\n"
-                  "            if (wakeLock?.isHeld == true) wakeLock?.release()\n"
-                  "        } catch (_: Throwable) {}\n"
-                  "    }\n\n"
-                  "    private fun keepWebViewsAlive(root: View?) {\n"
-                  "        if (root == null) return\n"
-                  "        if (root is WebView) {\n"
-                  "            try {\n"
-                  "                root.onResume()\n"
-                  "                root.resumeTimers()\n"
-                  "                root.dispatchWindowVisibilityChanged(View.VISIBLE)\n"
-                  "            } catch (_: Throwable) {}\n"
-                  "            return\n"
-                  "        }\n"
-                  "        if (root is ViewGroup) {\n"
-                  "            for (i in 0 until root.childCount) {\n"
-                  "                keepWebViewsAlive(root.getChildAt(i))\n"
-                  "            }\n"
-                  "        }\n"
-                  "    }\n\n"
-                  "    private fun scheduleKeepAlive() {\n"
-                  "        bgHandler.removeCallbacksAndMessages(null)\n"
-                  "        keepWebViewsAlive(window?.decorView)\n"
-                  "        bgHandler.postDelayed({ keepWebViewsAlive(window?.decorView) }, 16L)\n"
-                  "        bgHandler.postDelayed({ keepWebViewsAlive(window?.decorView) }, 48L)\n"
-                  "        bgHandler.postDelayed({ keepWebViewsAlive(window?.decorView) }, 120L)\n"
-                  "    }\n\n"
-                  "    override fun onUserLeaveHint() {\n"
-                  "        acquireWakeLock()\n"
-                  "        keepWebViewsAlive(window?.decorView)\n"
-                  "        super.onUserLeaveHint()\n"
-                  "    }\n\n"
-                  "    override fun onResume() {\n"
-                  "        bgHandler.removeCallbacksAndMessages(null)\n"
-                  "        super.onResume()\n"
-                  "    }\n\n"
-                  "    override fun onPause() {\n"
-                  "        try { CookieManager.getInstance().flush() } catch (_: Throwable) {}\n"
-                  "        acquireWakeLock()\n"
-                  "        super.onPause()\n"
-                  "        scheduleKeepAlive()\n"
-                  "    }\n\n"
-                  "    override fun onStop() {\n"
-                  "        try { CookieManager.getInstance().flush() } catch (_: Throwable) {}\n"
-                  "        acquireWakeLock()\n"
-                  "        super.onStop()\n"
-                  "        scheduleKeepAlive()\n"
-                  "    }\n\n"
                   "    @Deprecated(\"Deprecated in Java\")\n"
                   "    override fun onBackPressed() {\n"
                   "        moveTaskToBack(true)\n"
                   "    }\n\n"
-                  "    override fun onDestroy() {\n"
-                  "        bgHandler.removeCallbacksAndMessages(null)\n"
-                  "        releaseWakeLock()\n"
-                  "        super.onDestroy()\n"
-                  "    }\n"
                   "}\n"
               )
               kt.write_text(new_kt, encoding="utf-8")
-              print("Patched MainActivity.kt -> AudioServiceActivity + NewPipeExtractor + WakeLock:", kt)
+              print("Patched MainActivity.kt -> AudioServiceActivity + NewPipeExtractor:", kt)
           root_gradle = pathlib.Path("android/build.gradle.kts")
           if root_gradle.exists():
               rg = root_gradle.read_text(encoding="utf-8")
@@ -458,6 +387,7 @@ jobs:
         run: |
           dart tool/check_cues.dart
           dart tool/check_playback.dart
+          flutter test test/media_handler_test.dart
           dart tool/check_playback_cache.dart
           dart tool/check_japanese_context.dart
       - name: Measure actual Japanese dictionary conversion

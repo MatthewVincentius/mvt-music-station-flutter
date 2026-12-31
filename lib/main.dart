@@ -95,7 +95,8 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
     super.dispose();
   }
 
-  final MvtAudioController _audio = MvtAudioController();
+  final MvtAudioController _audio =
+      MvtAudioController.instance ?? MvtAudioController();
   String _themeId = 'grad_neon_mvt';
   String _lang = 'id';
   bool _darkMode = true;
@@ -1520,7 +1521,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.1.1',
+                              'v2.1.2',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),

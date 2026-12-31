@@ -69,7 +69,7 @@ class LyricsLookupException implements Exception {
 DateTime? _lyricsRetryAt;
 const _lyricsHeaders = {
   'User-Agent':
-      'MVT Music Station Mobile 2.1.1 (https://github.com/MatthewVincentius/mvt-music-station-flutter)',
+      'MVT Music Station Mobile 2.1.2 (https://github.com/MatthewVincentius/mvt-music-station-flutter)',
   'Accept': 'application/json',
 };
 

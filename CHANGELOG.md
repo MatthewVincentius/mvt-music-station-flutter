@@ -1,3 +1,10 @@
+## MVT Music Station Mobile 2.1.2 — Android (build 44)
+
+- Memisahkan niat pemutaran dari kondisi audio siap/buffering; tombol media Play tidak memulai ulang sumber yang sedang dimuat.
+- Menyatukan masa hidup pemutar dan layanan audio Android, tanpa memaksa semua WebView atau menghapus callback pencarian ketika layar berubah.
+- Menjaga pilihan lagu saat Pause membatalkan pemuatan awal dan membersihkan sesi saat task sengaja ditutup.
+- Menggunakan package ID dan sertifikat permanen yang sama dengan Android 2.1.1. Pengguna 2.1.1 dapat memperbarui tanpa mencopot aplikasi. Peringatan migrasi dari 2.1.0 di bawah tetap berlaku.
+
 ## MVT Music Station Mobile 2.1.1 — Android (build 43)
 
 - Perbaikan romaji Jepang berdasarkan konteks: 日/時, kata majemuk, tanggal, jam, penghitung orang, partikel, dan furigana eksplisit. Korpus 200 contoh sintetis lulus dengan bacaan dan format yang cocok.

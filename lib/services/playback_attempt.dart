@@ -111,3 +111,31 @@ Duration retryPoint(Duration position, Duration duration) {
     return Duration.zero;
   return position;
 }
+
+/// Media-session transport intent, independent of audible output. While the
+/// current source starts or buffers, a duplicate Play is not a new selection.
+enum TransportAction { none, resume, pause, cancelStartup, retry }
+
+class PlaybackIntent {
+  bool _requested = false;
+  bool get requested => _requested;
+
+  void begin() => _requested = true;
+  void clear() => _requested = false;
+
+  TransportAction play({required bool hasTrack, required bool hasSource,
+      required bool loading, required bool failed}) {
+    if (!hasTrack || _requested) return TransportAction.none;
+    // The source may be starting if a platform callback races this command.
+    if (loading && !failed) return TransportAction.none;
+    _requested = true;
+    return failed || !hasSource ? TransportAction.retry : TransportAction.resume;
+  }
+
+  TransportAction pause({required bool starting, required bool hasSource}) {
+    if (!_requested) return TransportAction.none;
+    _requested = false;
+    return starting || !hasSource
+        ? TransportAction.cancelStartup : TransportAction.pause;
+  }
+}

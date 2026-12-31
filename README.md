@@ -4,25 +4,26 @@
 
 Pemutar musik untuk Android dan iOS dengan antrean, kontrol media layar kunci, koleksi offline, dan lirik yang dapat disunting.
 
-[Unduh Android 2.1.1](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.1/MVT-Music-Station-Android-v2.1.1.apk) · [Semua versi](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases) · [Catatan versi](CHANGELOG.md) · [Desktop](https://github.com/MatthewVincentius/mvt-music-station-desktop)
+[Unduh Android 2.1.2](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.2/MVT-Music-Station-Android-v2.1.2.apk) · [Semua versi](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases) · [Catatan versi](CHANGELOG.md) · [Desktop](https://github.com/MatthewVincentius/mvt-music-station-desktop)
 
 ## Unduhan & instalasi
 
 | Pengguna | Paket | Keterangan |
 | --- | --- | --- |
-| **Android — pengguna baru** | [MVT Music Station 2.1.1 (APK)](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.1/MVT-Music-Station-Android-v2.1.1.apk) | **Direkomendasikan.** Android 7 atau lebih baru, ditandatangani dengan sertifikat rilis permanen. |
+| **Android — pengguna baru** | [MVT Music Station 2.1.2 (APK)](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.2/MVT-Music-Station-Android-v2.1.2.apk) | **Direkomendasikan.** Android 7 atau lebih baru, ditandatangani dengan sertifikat rilis permanen. |
+| Android — versi sebelumnya 2.1.1 | [APK 2.1.1](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.1/MVT-Music-Station-Android-v2.1.1.apk) | Arsip; pengguna 2.1.1 bertanda tangan permanen dapat memasang pembaruan 2.1.2 tanpa mencopot aplikasi. |
 | Android — instalasi lama 2.1.0 | [APK lama 2.1.0](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station.apk) | Arsip untuk pengguna lama. Baca peringatan migrasi di bawah sebelum menukar aplikasi. |
-| iOS — sideload | [IPA 2.1.0 (unsigned)](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station-iOS-unsigned.ipa) | iOS 15 atau lebih baru; harus ditandatangani dengan identitas Apple dan profil provisioning yang sesuai. Belum ada IPA 2.1.1. |
+| iOS — sideload | [IPA 2.1.0 (unsigned)](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.0/MVT-Music-Station-iOS-unsigned.ipa) | iOS 15 atau lebih baru; harus ditandatangani dengan identitas Apple dan profil provisioning yang sesuai. Belum ada IPA versi 2.1.1 atau 2.1.2. |
 
-> **Penting untuk pengguna Android 2.1.0:** APK lama menggunakan sertifikat debug yang berbeda. Android tidak mengizinkan APK 2.1.1 dipasang menimpa instalasi 2.1.0 tersebut. Jangan hapus aplikasi lama atau data aplikasi apabila ingin mempertahankan pustaka, riwayat, playlist, favorit, lirik manual, pengaturan, atau unduhan offline.
+> **Penting untuk pengguna Android 2.1.0:** APK lama menggunakan sertifikat debug yang berbeda. Android tidak mengizinkan APK 2.1.1/2.1.2 dipasang menimpa instalasi 2.1.0 tersebut. Jangan hapus aplikasi lama atau data aplikasi apabila ingin mempertahankan pustaka, riwayat, playlist, favorit, lirik manual, pengaturan, atau unduhan offline.
 >
 > Aplikasi 2.1.0 belum memiliki fitur ekspor/impor cadangan penuh yang terverifikasi. Simpan file audio asli yang masih Anda miliki di luar aplikasi dan catat/salin informasi penting terlebih dahulu. Jika data lama penting, tetap gunakan instalasi lama sampai Anda mempunyai cadangan yang benar-benar dapat dipulihkan. Instalasi bersih hanya untuk pengguna yang siap kehilangan data lokal lama. Tidak ada jaminan data lama dipulihkan oleh Android.
 >
-> **English:** 2.1.1 starts a permanent release-signing chain. It cannot replace the older debug-signed 2.1.0 installation in place. Keep the old installation if you need its local data; uninstalling may delete app data and offline downloads. No verified full backup/import feature exists in 2.1.0.
+> **English:** 2.1.1 started a permanent release-signing chain continued by 2.1.2. Neither can replace the older debug-signed 2.1.0 installation in place. Keep the old installation if you need its local data; uninstalling may delete app data and offline downloads. No verified full backup/import feature exists in 2.1.0.
 
-APK 2.1.1 menggunakan package ID yang sama (com.mvt.musicstation.mvt_music_station). Rilis setelah 2.1.1 diharuskan memakai sertifikat rilis yang sama agar pembaruan selanjutnya dapat dipasang tanpa penghapusan data, selama Android mendukung versi dan instalasi tersebut.
+APK 2.1.1 dan 2.1.2 menggunakan package ID yang sama (com.mvt.musicstation.mvt_music_station). Rilis setelah 2.1.1 diharuskan memakai sertifikat rilis yang sama agar pembaruan selanjutnya dapat dipasang tanpa penghapusan data, selama Android mendukung versi dan instalasi tersebut.
 
-- [Checksum SHA-256 unduhan Android 2.1.1](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.1/SHA256SUMS.txt)
+- [Checksum SHA-256 unduhan Android 2.1.2](https://github.com/MatthewVincentius/mvt-music-station-flutter/releases/download/v2.1.2/SHA256SUMS.txt)
 - SHA-256 sertifikat rilis Android permanen: b1030e81eaf1f2289458c438fbe65db30f85737a3e59ac5189531581d73c7d92.
 
 ## Mendengarkan musik

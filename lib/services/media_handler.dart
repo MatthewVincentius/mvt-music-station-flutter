@@ -38,9 +38,12 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
       mediaItem.add(null);
     }
 
-    final procState = c.isLoading
-        ? AudioProcessingState.loading
-        : (track == null ? AudioProcessingState.idle : AudioProcessingState.ready);
+    final procState = track == null
+        ? AudioProcessingState.idle
+        : c.isLoading
+            ? (c.position > Duration.zero
+                ? AudioProcessingState.buffering : AudioProcessingState.loading)
+            : AudioProcessingState.ready;
 
     playbackState.add(PlaybackState(
       controls: const [
@@ -48,7 +51,7 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
         MediaControl.pause,
         MediaControl.skipToNext,
       ].map((ctrl) {
-        if (ctrl == MediaControl.pause && !c.isPlaying) {
+        if (ctrl == MediaControl.pause && !c.wantsPlayback) {
           return MediaControl.play;
         }
         return ctrl;
@@ -63,10 +66,10 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
       },
       androidCompactActionIndices: const [0, 1, 2],
       processingState: procState,
-      playing: c.isPlaying,
+      playing: c.wantsPlayback,
       updatePosition: c.position,
       bufferedPosition: c.position,
-      speed: c.isPlaying ? 1.0 : 0.0,
+      speed: c.isPlaying && !c.isLoading ? 1.0 : 0.0,
     ));
   }
 
@@ -74,14 +77,14 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> play() async {
     final c = _controller;
     if (c == null) return;
-    if (!c.isPlaying) await c.togglePlay();
+    await c.play();
   }
 
   @override
   Future<void> pause() async {
     final c = _controller;
     if (c == null) return;
-    if (c.isPlaying) await c.togglePlay();
+    await c.pause();
   }
 
   @override
