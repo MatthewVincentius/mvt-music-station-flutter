@@ -1586,7 +1586,7 @@ class _MvtMobileAppState extends State<MvtMobileApp> with WidgetsBindingObserver
                               border: Border.all(color: p.neonBorder(p.c3, _darkMode)),
                             ),
                             child: Text(
-                              'v2.1.2 WEB ID TEST',
+                              'v2.1.2 SKIP TEST',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.c3),
                             ),
                           ),

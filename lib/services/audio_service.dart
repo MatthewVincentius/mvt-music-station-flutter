@@ -121,6 +121,7 @@ class MvtAudioController extends ChangeNotifier {
 
   void _suspendWeb() {
     if (!isWebRoute) return;
+    _transport.invalidate();
     _webForeground.suspend(position);
     _intent.clear();
     _attempt.started();
@@ -143,6 +144,7 @@ class MvtAudioController extends ChangeNotifier {
   final _cache = PlaybackCache(getTemporaryDirectory);
   final _attempt = PlaybackAttempt();
   final _intent = PlaybackIntent();
+  final _transport = QueueTransportGate();
   bool get wantsPlayback => _intent.requested;
   int _request = 0;
   int _source = 0;
@@ -158,6 +160,7 @@ class MvtAudioController extends ChangeNotifier {
   }
 
   void _invalidate({String? keep}) {
+    _transport.invalidate();
     diagnosticRoute = PlaybackRoute.idle;
     _webForeground.resetSelection();
     _pendingWebVideoId = null;
@@ -303,6 +306,8 @@ class MvtAudioController extends ChangeNotifier {
     _nativeStartupStage = null;
     final clock = Stopwatch()..start();
     var stage = NativeCandidateStage.sourceSetup;
+    var setupMs=0;
+    var firstMs=0;
     diagnosticRoute = route;
     engineLabel = engine;
     recordDiagnosticState(PlaybackDiagEvent.route,force:true);
@@ -315,15 +320,32 @@ class MvtAudioController extends ChangeNotifier {
     _firstAudio = first;
     try {
       await policy.waitForSource(_player.setAudioSource(input,initialPosition:_resumeAt));
+      setupMs=clock.elapsedMilliseconds;
       if (!_attempt.current(id)) return false;
       stage = NativeCandidateStage.volume;
-      await _player.setVolume(volume).timeout(const Duration(seconds:1));
+      // The decoder persists across tracks; avoid unnecessary platform calls
+      // when user volume is already correct, without changing source audio.
+      if ((_player.volume-volume).abs()>0.0001) {
+        await _player.setVolume(volume).timeout(const Duration(seconds:1));
+      }
       if (!_attempt.current(id)) return false;
       engineLabel = engine;
       _nativeReady = true;
       stage = NativeCandidateStage.firstSample;
+      final beforeFirst=clock.elapsedMilliseconds;
       _playNative(id);
-      if (await policy.waitForFirstSample(first.future)) return true;
+      if (await policy.waitForFirstSample(first.future)) {
+        firstMs=clock.elapsedMilliseconds-beforeFirst;
+        if (_attempt.current(id) && source==_source) {
+          PlaybackDiagnostics.instance.record(PlaybackDiagEvent.nativeCandidateReady,{
+            'engine':engine,'route':route.name,'authorizedNative':authorized,
+            'candidateElapsedMs':clock.elapsedMilliseconds,
+            'sourceSetupMs':setupMs,'firstSampleMs':firstMs,
+          });
+          return true;
+        }
+        return false;
+      }
     } catch (error) {
       if (_attempt.current(id) && source == _source) {
         _nativeStartupIssue ??= PlaybackIssue.classify(error, started:false);
@@ -352,7 +374,8 @@ class MvtAudioController extends ChangeNotifier {
     return false;
   }
 
-  bool _isRefillingQueue = false;
+  Future<bool>? _refillInFlight;
+  int? _refillGeneration;
 
 
   List<TrackItem> queue = [];
@@ -430,14 +453,7 @@ class MvtAudioController extends ChangeNotifier {
       recordDiagnosticState(PlaybackDiagEvent.state);
       if (_attempt.waiting) return;
       if (st.processingState == ProcessingState.completed) {
-        if (!wantsPlayback) return;
-        _intent.clear();
-        _stall?.cancel();
-        _stall = null;
-        isPlaying = false;
-        isLoading = false;
-        notifyListeners();
-        playNext();
+        _advanceCompleted();
         return;
       }
       isPlaying = st.playing && wantsPlayback;
@@ -627,11 +643,8 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
           isPlaying = false;
           isLoading = wantsPlayback;
         } else if (s == 0) {
-          if (!wantsPlayback) return;
-          _intent.clear();
-          isPlaying = false;
-          isLoading = false;
-          playNext();
+          _advanceCompleted();
+          return;
         }
         _watchBuffer();
         notifyListeners();
@@ -779,13 +792,36 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     } catch (_) {}
   }
 
-  Future<bool> _refillQueueIfNeeded(TrackItem seed, {bool force = false}) async {
-    if (!autoplay || _isRefillingQueue) return false;
+  Future<bool> _refillQueueIfNeeded(TrackItem seed, {bool force = false}) {
+    if (!autoplay) return Future.value(false);
+    final generation=_transport.generation;
+    // Share existing metadata work for the same current selection; do not start
+    // redundant lookups or accept a prior track's late queue responses.
+    final pending=_refillInFlight;
+    if (pending!=null) {
+      if (_refillGeneration==generation) return pending;
+      // A prior selection's metadata result is stale. Do not start yet
+      // another concurrent request; manual forced Next may await it once.
+      if (!force) return Future.value(false);
+      return pending.then<bool>((_) => _transport.generation==generation
+          ? _refillQueueIfNeeded(seed,force:true) : false);
+    }
     final remaining = queue.length - currentIndex - 1;
-    if (!force && remaining > 1) return false;
+    if (!force && remaining > 1) return Future.value(false);
+    late final Future<bool> task;
+    task=_runQueueRefill(seed,generation).whenComplete(() {
+      if (identical(_refillInFlight,task)) {
+        _refillInFlight=null;
+        _refillGeneration=null;
+      }
+    });
+    _refillInFlight=task;
+    _refillGeneration=generation;
+    return task;
+  }
 
-    final request = _request;
-    _isRefillingQueue = true;
+  Future<bool> _runQueueRefill(TrackItem seed,int generation) async {
+    bool current()=>_transport.generation==generation;
     try {
       final vid = seed.youtubeId.isNotEmpty
           ? seed.youtubeId
@@ -814,7 +850,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       }
 
       // 2) Fallback: Search only if radio returned < 3 tracks (parity with Desktop)
-      if (!_attempt.current(request)) return false;
+      if (!current()) return false;
       if (added.length < 3) {
         final rawClean = seed.artist
             .replaceAll(' - Topic', '')
@@ -844,15 +880,15 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
         } catch (_) {}
       }
 
-      if (!_attempt.current(request)) return false;
+      if (!current()) return false;
       if (added.isNotEmpty) {
         queue.addAll(added);
         notifyListeners();
         return true;
       }
       return false;
-    } finally {
-      _isRefillingQueue = false;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1000,7 +1036,12 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     return out;
   }
 
-  Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue, Duration resumeAt=Duration.zero}) async {
+  Future<void> playTrack(TrackItem track, {List<TrackItem>? contextQueue,
+      Duration resumeAt=Duration.zero,bool startPlayback=true}) async {
+    // A pending decoder/source setup still needs stopping, even if its
+    // reported state is idle. Skip the extra stop only on a genuinely idle owner.
+    final mustStop = _attempt.waiting || _nativeReady || _player.playing ||
+        _player.processingState != ProcessingState.idle;
     if (contextQueue != null && contextQueue.isNotEmpty) {
       queue = List.of(contextQueue);
       final idx = queue.indexWhere((t) => t.trackKey == track.trackKey);
@@ -1018,24 +1059,37 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     _invalidate(
       keep: track.youtubeId.isEmpty ? track.trackKey.replaceFirst('yt:', '') : track.youtubeId,
     );
-    final id = _attempt.begin(const Duration(seconds: 20), _fail);
-    _request = id;
-    diagnosticRoute = PlaybackRoute.resolving;
+    diagnosticRoute = startPlayback ? PlaybackRoute.resolving : PlaybackRoute.idle;
     engineLabel = 'IDLE';
-    _intent.begin();
     _resumeAt = resumeAt;
     _useNative = false;
     isPlaying = false;
     errorMessage = null;
-    isLoading = true;
+    isLoading = startPlayback;
     position = resumeAt;
-    duration = Duration.zero;
+    duration = startPlayback ? Duration.zero : Duration(seconds:track.durationSec>0?track.durationSec:0);
+    // A lockscreen skip while intentionally paused selects metadata only.
+    // It neither resolves a stream nor starts audio until explicit Play.
+    if (!startPlayback) {
+      PlaybackDiagnostics.instance.record(PlaybackDiagEvent.selectionStarted,{
+        'selectionGeneration':_transport.generation,'requested':false});
+      notifyListeners();
+      if (mustStop) {
+        try {await _player.stop().timeout(const Duration(seconds:1));} catch (_) {}
+      }
+      return;
+    }
+    final id = _attempt.begin(const Duration(seconds:20),_fail);
+    _request = id;
+    _intent.begin();
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.selectionStarted,{
+      'selectionGeneration':_transport.generation,'requested':true});
     notifyListeners();
 
     try {
-      try {
-        await _player.stop().timeout(const Duration(seconds: 1));
-      } catch (_) {}
+      if (mustStop) {
+        try {await _player.stop().timeout(const Duration(seconds:1));} catch (_) {}
+      }
       if (!_attempt.current(id)) return;
       final cached = await Offline.find(track.trackKey);
       if (!_attempt.current(id)) return;
@@ -1247,6 +1301,12 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       await retry();
       return;
     }
+    if (_useNative && _player.processingState==ProcessingState.completed) {
+      final generation=_transport.generation;
+      await seek(Duration.zero);
+      if (_transport.generation!=generation || !wantsPlayback) return;
+      _transport.invalidate();
+    }
     notifyListeners();
     if (_useNative) {
       _playNative(_request);
@@ -1264,6 +1324,7 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
       starting: _attempt.waiting, hasSource: _hasSource,
     );
     if (action == TransportAction.none) return;
+    _transport.invalidate();
     _stall?.cancel();
     _stall = null;
     isPlaying = false;
@@ -1305,51 +1366,101 @@ window.mvtVol=function(vol){if(player&&player.setVolume)player.setVolume(Math.ro
     }
   }
 
-  Future<void> playNext() async {
-    if (queue.isEmpty || (isWebRoute && !_webForeground.visible)) return;
-    if (repeat && currentIndex >= 0 && _hasSource) {
-      final request = _request;
-      await seek(Duration.zero);
-      if (!_attempt.current(request)) return;
-      _intent.begin();
-      notifyListeners();
-      if (_useNative) {
-        _playNative(_request);
-      } else {
-        await webViewController?.runJavaScript('window.mvtPlay();');
+  void _advanceCompleted() {
+    if (!wantsPlayback || !_transport.claimCompletion()) return;
+    _stall?.cancel();
+    _stall=null;
+    isPlaying=false;
+    // Keep MediaSession requested through an accepted next/refill transition,
+    // rather than advertising a transient Pause before the next track starts.
+    isLoading=true;
+    notifyListeners();
+    unawaited(playNext(automatic:true));
+  }
+
+  void _recordSkip(SkipDirection direction,bool automatic,bool accepted,bool requested) {
+    PlaybackDiagnostics.instance.record(accepted
+        ? PlaybackDiagEvent.skipAccepted : PlaybackDiagEvent.skipCoalesced,{
+      'skipDirection':direction.name,'skipAutomatic':automatic,
+      'selectionGeneration':_transport.generation,'requested':requested,
+      'route':diagnosticRoute.name,
+    });
+  }
+
+  Future<void> playNext({bool automatic=false}) async {
+    if (queue.isEmpty) return;
+    final shouldPlay=wantsPlayback && (!isWebRoute || _webForeground.visible);
+    final ticket=_transport.begin(SkipDirection.next);
+    _recordSkip(SkipDirection.next,automatic,ticket!=null,shouldPlay);
+    if (ticket==null) return;
+    try {
+      // Repeat-one governs automatic completion, not a real Next press.
+      if (automatic && repeat && currentIndex>=0 && _hasSource && shouldPlay) {
+        await seek(Duration.zero);
+        if (!_transport.current(ticket) || !wantsPlayback) return;
+        _transport.invalidate();
+        notifyListeners();
+        if (_useNative) {
+          _playNative(_request);
+        } else if (_webForeground.visible) {
+          await webViewController?.runJavaScript('window.mvtPlay();');
+        }
+        return;
       }
-      return;
-    }
-    if (shuffle && queue.length > 1) {
-      int next = Random().nextInt(queue.length);
-      if (next == currentIndex) next = (next + 1) % queue.length;
-      await playTrack(queue[next]);
-      return;
-    }
-    final nextIdx = currentIndex + 1;
-    if (nextIdx < queue.length) {
-      await playTrack(queue[nextIdx]);
-      return;
-    }
-    // Auto-refill when queue reaches the end
-    final seed = currentTrack;
-    if (autoplay && seed != null) {
-      final added = await _refillQueueIfNeeded(seed, force: true);
-      if (added && (currentIndex + 1) < queue.length) {
-        await playTrack(queue[currentIndex + 1]);
+
+      final nextIdx = shuffle && queue.length>1
+          ? (currentIndex+1+Random().nextInt(queue.length-1))%queue.length
+          : currentIndex+1;
+      if (nextIdx>=0 && nextIdx<queue.length) {
+        await playTrack(queue[nextIdx],startPlayback:shouldPlay);
+        return;
       }
+
+      final seed=currentTrack;
+      if (autoplay && seed!=null) {
+        if (automatic && shouldPlay) {
+          isLoading=true;
+          notifyListeners();
+        }
+        final added=await _refillQueueIfNeeded(seed,force:true)
+            .timeout(const Duration(seconds:8),onTimeout:()=>false);
+        if (!_transport.current(ticket)) return;
+        if (added && currentIndex+1<queue.length) {
+          await playTrack(queue[currentIndex+1],startPlayback:shouldPlay && wantsPlayback);
+          return;
+        }
+      }
+      if ((automatic || _transport.completedCurrent) && _transport.current(ticket)) {
+        // Queue really ended. It is now correct to report a stopped/paused
+        // session, not during a successful next-track transition.
+        _transport.invalidate();
+        _intent.clear();
+        isPlaying=false;
+        isLoading=false;
+        notifyListeners();
+      }
+    } finally {
+      _transport.finish(ticket);
     }
   }
 
   Future<void> playPrevious() async {
-    if (queue.isEmpty || (isWebRoute && !_webForeground.visible)) return;
-    if (position.inSeconds > 4) {
-      await seek(Duration.zero);
-      return;
-    }
-    final prevIdx = currentIndex - 1;
-    if (prevIdx >= 0) {
-      await playTrack(queue[prevIdx]);
+    if (queue.isEmpty) return;
+    final shouldPlay=wantsPlayback && (!isWebRoute || _webForeground.visible);
+    final ticket=_transport.begin(SkipDirection.previous);
+    _recordSkip(SkipDirection.previous,false,ticket!=null,shouldPlay);
+    if (ticket==null) return;
+    try {
+      if (position.inSeconds>4 && (!isWebRoute || _webForeground.visible)) {
+        await seek(Duration.zero);
+        return;
+      }
+      final prevIdx=currentIndex-1;
+      if (prevIdx>=0) {
+        await playTrack(queue[prevIdx],startPlayback:shouldPlay);
+      }
+    } finally {
+      _transport.finish(ticket);
     }
   }
 

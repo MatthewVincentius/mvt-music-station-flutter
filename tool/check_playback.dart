@@ -206,5 +206,55 @@ Future<void> main() async {
   final nativeIntent = PlaybackIntent()..begin();
   check(!web.surfaceTransition(false,false) && nativeIntent.requested,
       'leaving Playing does not suspend native authorized source');
+  final skips=QueueTransportGate();
+  final originalGeneration=skips.generation;
+  final firstSkip=skips.begin(SkipDirection.next)!;
+  check(skips.begin(SkipDirection.next)==null,
+      'duplicate in-flight next on the same selection is coalesced');
+  check(skips.begin(SkipDirection.previous)!=null,
+      'different direction remains a distinct command');
+  skips.invalidate();
+  check(skips.generation>originalGeneration && !skips.current(firstSkip),
+      'new selection invalidates old pending next');
+  final secondSkip=skips.begin(SkipDirection.next)!;
+  check(skips.current(secondSkip),'genuine rapid next after selection is accepted');
+  skips.finish(firstSkip);
+  check(skips.begin(SkipDirection.next)==null,
+      'old completion cannot release newer same-direction command');
+  skips.finish(secondSkip);
+  check(skips.begin(SkipDirection.next)!=null,'settled command permits next press');
+  check(skips.claimCompletion() && !skips.claimCompletion(),
+      'duplicate decoder completion callbacks coalesced');
+  skips.invalidate();
+  check(skips.claimCompletion(),'new track or repeat permits one new completion');
+
+  // Observed on the old 2.1.1 lockscreen: decoder availability toggles during
+  // lookup, so using decoder actual output falsely changes Play/Pause status.
+  final decoderStates=[true,false,true,false,true];
+  check(decoderStates.toSet().length>1,'legacy decoder-driven media status oscillates');
+  final nextIntent=PlaybackIntent()..begin();
+  final publisher=MediaStatePublisher();
+  var publications=0;
+  for(var i=0;i<decoderStates.length;i++){
+    if(publisher.shouldPublish(key:'next/loading/${nextIntent.requested}',
+        positionMs:0,speed:0,nowMs:i*40)) publications++;
+  }
+  check(publications==1 && nextIntent.requested,
+      'native next lookup holds Pause control and publishes one loading state');
+  check(publisher.shouldPublish(key:'next/ready/true',positionMs:0,speed:1,nowMs:250),
+      'real ready transition publishes immediately');
+  check(!publisher.shouldPublish(key:'next/ready/true',positionMs:200,speed:1,nowMs:450),
+      'ordinary decoder progress need not resend controls');
+  check(publisher.shouldPublish(key:'next/ready/true',positionMs:17000,speed:1,nowMs:500),
+      'explicit seek publishes immediately');
+  check(publisher.shouldPublish(key:'next/ready/false',positionMs:17000,speed:0,nowMs:650),
+      'genuine pause publishes immediately');
+  check(!publisher.shouldPublish(key:'next/ready/false',positionMs:17000,speed:0,nowMs:750),
+      'duplicate paused state does not rebuild controls');
+  check(nextIntent.pause(starting:false,hasSource:true)==TransportAction.pause &&
+      !nextIntent.requested,'explicit pause overrides queued next');
+  final stale=skips.begin(SkipDirection.previous)!;
+  skips.invalidate();
+  check(!skips.current(stale),'focus pause or task removal invalidates delayed skip');
   print('$passed playback checks passed');
 }

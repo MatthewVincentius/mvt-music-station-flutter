@@ -2,10 +2,13 @@ import 'package:audio_service/audio_service.dart';
 import 'audio_service.dart';
 import 'playback_diagnostics.dart';
 import 'playback_diagnostic_ring.dart';
+import 'playback_attempt.dart';
 
 class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
   MvtAudioController? _controller;
   String? _lastMediaId;
+  final _publisher=MediaStatePublisher();
+  final _clock=Stopwatch()..start();
 
   void attach(MvtAudioController controller) {
     _controller = controller;
@@ -35,7 +38,7 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
           artUri: currentArt,
         ));
       }
-    } else {
+    } else if (_lastMediaId != null || mediaItem.value != null) {
       _lastMediaId = null;
       mediaItem.add(null);
     }
@@ -47,6 +50,10 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
                 ? AudioProcessingState.buffering : AudioProcessingState.loading)
             : AudioProcessingState.ready;
 
+    final speed=c.isPlaying && !c.isLoading ? 1.0 : 0.0;
+    final key='${track?.trackKey}/${procState.name}/${c.wantsPlayback}/$speed';
+    if (!_publisher.shouldPublish(key:key,positionMs:c.position.inMilliseconds,
+        speed:speed,nowMs:_clock.elapsedMilliseconds)) return;
     playbackState.add(PlaybackState(
       controls: const [
         MediaControl.skipToPrevious,
@@ -71,7 +78,7 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
       playing: c.wantsPlayback,
       updatePosition: c.position,
       bufferedPosition: c.position,
-      speed: c.isPlaying && !c.isLoading ? 1.0 : 0.0,
+      speed: speed,
     ));
   }
 
@@ -98,11 +105,13 @@ class MvtAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToNext() async {
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.mediaSkipNext);
     await _controller?.playNext();
   }
 
   @override
   Future<void> skipToPrevious() async {
+    PlaybackDiagnostics.instance.record(PlaybackDiagEvent.mediaSkipPrevious);
     await _controller?.playPrevious();
   }
 

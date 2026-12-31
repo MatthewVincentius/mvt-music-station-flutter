@@ -228,3 +228,57 @@ String webEmbedOrigin(String appId) {
   }
   return 'https://$normalized';
 }
+
+// Each accepted selection/cancellation gets a new generation. Coalesce only
+// duplicate in-flight commands on the *same* generation and direction;
+// distinct rapid skips after selection advances still work.
+enum SkipDirection { next, previous }
+
+class SkipTicket {
+  const SkipTicket(this.generation,this.direction);
+  final int generation;
+  final SkipDirection direction;
+}
+
+class QueueTransportGate {
+  int _generation=0;
+  int? _completedGeneration;
+  final Set<(int,SkipDirection)> _pending={};
+  int get generation=>_generation;
+  bool get completedCurrent=>_completedGeneration==_generation;
+  void invalidate() {
+    _generation++;
+    _completedGeneration=null;
+    _pending.clear();
+  }
+  SkipTicket? begin(SkipDirection direction) {
+    if (!_pending.add((_generation,direction))) return null;
+    return SkipTicket(_generation,direction);
+  }
+  bool current(SkipTicket ticket)=>ticket.generation==_generation;
+  void finish(SkipTicket ticket)=>_pending.remove((ticket.generation,ticket.direction));
+  bool claimCompletion() {
+    if (_completedGeneration==_generation) return false;
+    _completedGeneration=_generation;
+    return true;
+  }
+}
+
+// Media-session position can extrapolate using speed. Do not resend identical
+// lock-screen controls on every notifier tick; publish real state changes,
+// meaningful seeks and at most one ordinary moving-position refresh/second.
+class MediaStatePublisher {
+  String? _key;
+  int _position=0;
+  int _time=0;
+  bool shouldPublish({required String key,required int positionMs,
+      required double speed,required int nowMs}) {
+    final elapsed=nowMs-_time;
+    final estimated=_position+elapsed*speed;
+    final changed=_key!=key || (positionMs-estimated).abs()>750 ||
+        (elapsed>=1000 && (speed!=0 || positionMs!=_position));
+    if (!changed) return false;
+    _key=key;_position=positionMs;_time=nowMs;
+    return true;
+  }
+}

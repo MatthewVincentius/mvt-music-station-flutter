@@ -6,6 +6,7 @@ enum PlaybackDiagEvent {
   appStart, recordingEnabled, serviceInit, lifecycle, platform, platformUnavailable,
   route, state, heartbeat, failure, focus, noisy, mediaPlay, mediaPause,
   taskRemoved, webPauseObserved, nativeCandidateFailure, webAutoplayBlocked, webProviderError,
+  mediaSkipNext, mediaSkipPrevious, skipAccepted, skipCoalesced, selectionStarted, nativeCandidateReady,
 }
 
 enum PlaybackRoute { idle, resolving, offlineFile, cacheFile, providerCache, nativeHttp, web }
@@ -16,14 +17,14 @@ class PlaybackDiagnosticRing {
   final List<Map<String, Object?>> _events = [];
 
   static const _boolKeys = {
-    'enabled', 'serviceInitialized', 'requested', 'playing', 'loading',
+    'enabled', 'serviceInitialized', 'requested', 'playing', 'loading', 'skipAutomatic',
     'nativeReady', 'webReady', 'authorizedNative', 'webAutoplayBlocked', 'webForeground', 'webSurfaceVisible', 'webResumeNotice', 'focusBegin', 'isInteractive', 'isDeviceIdle',
     'powerSaveMode', 'batteryOptimizationExempt', 'backgroundRestricted',
     'notificationsEnabled', 'serviceRunning', 'serviceForeground',
   };
   static const _intKeys = {
     'run', 'elapsedMs', 'positionMs', 'durationMs', 'webState', 'sdk',
-    'notificationImportance', 'dataSaverStatus', 'candidateElapsedMs',
+    'notificationImportance', 'dataSaverStatus', 'candidateElapsedMs', 'sourceSetupMs', 'firstSampleMs', 'selectionGeneration',
   };
   static const _strings = {
     'engine': {'IDLE', 'Offline', 'Cache', 'NP', 'EXO', 'YTEX', 'WEB'},
@@ -32,6 +33,7 @@ class PlaybackDiagnosticRing {
     'lifecycle': {'detached', 'resumed', 'inactive', 'hidden', 'paused'},
     'issue': {'denied', 'unavailable', 'timeout', 'buffering', 'network', 'format', 'interrupted', 'providerIdentity', 'start'},
     'candidateStage': {'sourceSetup','volume','firstSample','play','decoder'},
+    'skipDirection': {'next','previous'},
     'focusType': {'duck', 'pause', 'unknown'},
     'network': {'wifi', 'cellular', 'ethernet', 'vpn', 'other', 'none'},
     'serviceStatus': {'initialized', 'failed', 'unavailable'},

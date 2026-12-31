@@ -41,5 +41,16 @@ void main() {
       'unknown provider codes and raw data removed');
   safe.add(PlaybackDiagEvent.webAutoplayBlocked,{'route':'web','requested':true});
   check(safe.events.last['event']=='webAutoplayBlocked','official scripted-play blocking event retained');
-  print('9 privacy and bounded diagnostics checks passed');
+  safe.add(PlaybackDiagEvent.skipAccepted,{
+    'skipDirection':'next','skipAutomatic':true,'selectionGeneration':8,'requested':true,'title':'PRIVATE_TRACK'});
+  check(safe.events.last['skipDirection']=='next' &&
+      safe.events.last['selectionGeneration']==8 && !safe.events.last.containsKey('title'),
+      'skip generation/intent diagnostic excludes track metadata');
+  safe.add(PlaybackDiagEvent.nativeCandidateReady,{
+    'sourceSetupMs':4300,'firstSampleMs':3300,'candidateElapsedMs':7600,
+    'authorizedNative':true,'url':'private'});
+  check(safe.events.last['sourceSetupMs']==4300 &&
+      safe.events.last['firstSampleMs']==3300 && !safe.events.last.containsKey('url'),
+      'latency diagnostics retain only bounded numeric phases');
+  print('11 privacy and bounded diagnostics checks passed');
 }

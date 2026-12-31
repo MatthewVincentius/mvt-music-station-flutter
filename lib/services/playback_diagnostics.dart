@@ -83,8 +83,8 @@ class PlaybackDiagnostics {
   String report() => const JsonEncoder.withIndent('  ').convert({
     'schema': 1,
     'app': 'MVT playback diagnostic',
-    'version': '2.1.2-webidentity',
-    'build':48,
+    'version': '2.1.2-transporttest',
+    'build':49,
     'events': ring.events,
   });
 }
